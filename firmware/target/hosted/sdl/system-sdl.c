@@ -239,6 +239,7 @@ void system_init(void)
     SDL_DestroySemaphore(s);
 #else
     SDL_AddEventWatch(sdl_event_filter, NULL);
+    sim_start_cmd_thread();
 #endif
 }
 

@@ -468,6 +468,21 @@ extern struct menu_item_ex
 extern struct menu_item_ex fm_radio_app_item;
 extern struct menu_item_ex external_apps_item;
 #endif
+static int load_plugin_screen(char *key);
+
+/* open PictureFlow in one of its browse modes ("pf:albums" etc.); choosing an
+ * artist/genre chains to its albums through plugin_open(), which
+ * load_plugin_screen() follows */
+static int pictureflow_screen(void *param)
+{
+    open_plugin_add_path(ID2P(LANG_OPEN_PLUGIN), PLUGIN_DEMOS_DIR "/pictureflow.rock",
+                         (const char *)param);
+    int ret = load_plugin_screen(ID2P(LANG_OPEN_PLUGIN));
+    /* leaving the cover flow goes back to the home screen ("previous" can
+       be the cover flow itself, which would just reopen it) */
+    return ret == GO_TO_PREVIOUS ? GO_TO_ROOT : ret;
+}
+
 static const struct root_items items[] = {
     [GO_TO_FILEBROWSER] =   { browser, (void*)GO_TO_FILEBROWSER, &file_menu},
 #ifdef HAVE_TAGCACHE
@@ -496,6 +511,9 @@ static const struct root_items items[] = {
     [GO_TO_FM_RADIO_APP] = { miscscrn, &fm_radio_app_item, NULL },
     [GO_TO_EXTERNAL_APPS] = { miscscrn, &external_apps_item, NULL },
 #endif
+    [GO_TO_PF_ALBUMS] =    { pictureflow_screen, (void *)"pf:albums", NULL },
+    [GO_TO_PF_ARTISTS] =   { pictureflow_screen, (void *)"pf:artists", NULL },
+    [GO_TO_PF_GENRES] =    { pictureflow_screen, (void *)"pf:genres", NULL },
 
 };
 //static const int nb_items = sizeof(items)/sizeof(*items);
@@ -506,6 +524,13 @@ static int item_callback(int action,
 
 MENUITEM_RETURNVALUE(shortcut_menu, ID2P(LANG_SHORTCUTS), GO_TO_SHORTCUTMENU,
                         NULL, Icon_Bookmark);
+
+MENUITEM_RETURNVALUE(pf_albums, ID2P(LANG_ALBUMS), GO_TO_PF_ALBUMS,
+                        NULL, Icon_Audio);
+MENUITEM_RETURNVALUE(pf_artists, ID2P(LANG_ARTISTS), GO_TO_PF_ARTISTS,
+                        NULL, Icon_Recording);
+MENUITEM_RETURNVALUE(pf_genres, ID2P(LANG_ID3_GENRE), GO_TO_PF_GENRES,
+                        NULL, Icon_EQ);
 
 MENUITEM_RETURNVALUE(file_browser, ID2P(LANG_DIR_BROWSER), GO_TO_FILEBROWSER,
                         NULL, Icon_file_view_menu);
@@ -550,6 +575,9 @@ static struct menu_callback_with_desc root_menu_desc = {
 
 static struct menu_table menu_table[] = {
     /* Order here represents the default ordering */
+    { "albums", &pf_albums },
+    { "artists", &pf_artists },
+    { "genres", &pf_genres },
     { "bookmarks", &bookmarks },
     { "files", &file_browser },
 #ifdef HAVE_TAGCACHE

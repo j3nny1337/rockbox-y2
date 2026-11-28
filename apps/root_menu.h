@@ -67,8 +67,12 @@ enum {
     GO_TO_SHORTCUTMENU,
 #if (CONFIG_PLATFORM & PLATFORM_ANDROID)
     GO_TO_FM_RADIO_APP,
-    GO_TO_EXTERNAL_APPS
+    GO_TO_EXTERNAL_APPS,
 #endif
+    /* PictureFlow cover flows (Albums / Artists / Genre on the home screen) */
+    GO_TO_PF_ALBUMS,
+    GO_TO_PF_ARTISTS,
+    GO_TO_PF_GENRES,
 };
 #ifndef PLUGIN
 extern struct menu_item_ex root_menu_;

@@ -216,6 +216,21 @@ static const struct tag_info legal_tags[] =
     TAG(SKIN_TOKEN_LIST_ITEM_IS_SELECTED, "Lc" , "", SKIN_REFRESH_DYNAMIC),
     TAG(SKIN_TOKEN_LIST_NEEDS_SCROLLBAR,  "LB", BAR_PARAMS, SKIN_REFRESH_DYNAMIC),
 
+    /* synced lyrics; the optional last integer is 1 for the translation */
+    TAG(SKIN_TOKEN_LYRIC_LINE,           "yl", "|ii", SKIN_REFRESH_DYNAMIC),
+    TAG(SKIN_TOKEN_LYRIC_WRAPPED,        "yw", "I|II", SKIN_REFRESH_DYNAMIC),
+    TAG(SKIN_TOKEN_LYRIC_NEEDS_WRAP,     "yt", "IS|I", SKIN_REFRESH_DYNAMIC),
+    TAG(SKIN_TOKEN_LYRIC_SINGLE,         "ye", "I|I", SKIN_REFRESH_DYNAMIC),
+    TAG(SKIN_TOKEN_LYRICS_TRANSLATED,    "yx", "", SKIN_REFRESH_DYNAMIC),
+    /* %yd(<tag>): the tag's text, cut to fit the viewport with "..." */
+    TAG(SKIN_TOKEN_TEXT_ELLIPSIZE,       "yd", "T", SKIN_REFRESH_STATIC),
+    /* %?yf(<tag>,label): the tag's text fits on one line of viewport `label` */
+    TAG(SKIN_TOKEN_TEXT_FITS,            "yf", "TS", SKIN_REFRESH_STATIC),
+    /* %yr(<tag>,row): row 0 or 1 of the tag's text wrapped over two lines */
+    TAG(SKIN_TOKEN_TEXT_ROW,             "yr", "TI", SKIN_REFRESH_STATIC),
+    TAG(SKIN_TOKEN_LYRICS_AVAILABLE,     "ya", "", SKIN_REFRESH_DYNAMIC),
+    TAG(SKIN_TOKEN_LYRICS_VIEW,          "yv", "", SKIN_REFRESH_DYNAMIC),
+
     TAG(SKIN_TOKEN_TOP_QUICKSETTING_NAME,    "QT" , "", SKIN_REFRESH_DYNAMIC),
     TAG(SKIN_TOKEN_TOP_QUICKSETTING_VALUE,   "Qt" , "", SKIN_REFRESH_DYNAMIC),
     TAG(SKIN_TOKEN_RIGHT_QUICKSETTING_NAME,  "QR" , "", SKIN_REFRESH_DYNAMIC),

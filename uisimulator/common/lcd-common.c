@@ -32,7 +32,13 @@ extern void sim_backlight(int value);
 #endif
 
 #ifdef HAVE_LCD_ENABLE
+#ifdef HAVE_BACKLIGHT
 static bool lcd_enabled = false;
+#else
+/* no backlight driver to switch the display on (e.g. the Android target,
+ * where Android owns the screen): treat it as on from the start */
+static bool lcd_enabled = true;
+#endif
 #endif
 #ifdef HAVE_LCD_SLEEP
 static bool lcd_sleeping = true;

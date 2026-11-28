@@ -52,6 +52,10 @@
 
 #include "wps_internals.h"
 #include "skin_engine.h"
+#include "skin_buffer.h"
+#ifndef __PCTOOL__
+#include "skin_lyrics.h"
+#endif
 #include "statusbar-skinned.h"
 #include "root_menu.h"
 #ifdef HAVE_RECORDING
@@ -1011,6 +1015,94 @@ const char *get_token_value(struct gui_wps *gwps,
 
     switch (token->type)
     {
+#ifndef __PCTOOL__
+        case SKIN_TOKEN_LYRIC_LINE:
+            if (!state->id3)
+                return NULL;
+            return skin_lyrics_get_line(state->id3,
+                    state->id3->elapsed + state->ff_rewind_count,
+                    LYRIC_REL(token->value.i), LYRIC_TRANS(token->value.i));
+        case SKIN_TOKEN_LYRIC_WRAPPED:
+        case SKIN_TOKEN_LYRIC_SINGLE:
+        {
+            if (!state->id3)
+                return NULL;
+            /* measured against the viewport being drawn */
+            struct viewport *vp = *gwps->display->current_viewport;
+            unsigned long elapsed = state->id3->elapsed + state->ff_rewind_count;
+            int v = token->value.i;
+            if (token->type == SKIN_TOKEN_LYRIC_SINGLE)
+                return skin_lyrics_get_single(state->id3, elapsed,
+                        LYRIC_REL(v), LYRIC_TRANS(v),
+                        vp->width, vp->font, buf, buf_size);
+            return skin_lyrics_get_wrapped(state->id3, elapsed,
+                    LYRIC_REL(v), LYRIC_TRANS(v), LYRIC_ROW(v),
+                    vp->width, vp->font, buf, buf_size);
+        }
+        case SKIN_TOKEN_LYRIC_NEEDS_WRAP:
+        {
+            char *skinbuf = get_skin_buffer(data);
+            struct lyric_fit *fit = SKINOFFSETTOPTR(skinbuf, token->value.data);
+            if (!fit || !state->id3)
+                return NULL;
+            struct skin_viewport *svp = NULL;
+            if (IS_VALID_OFFSET(fit->vp))
+                svp = SKINOFFSETTOPTR(skinbuf, fit->vp);
+            else
+            {
+                svp = skin_find_item(SKINOFFSETTOPTR(skinbuf, fit->label),
+                                     SKIN_FIND_VP, data);
+                if (!svp)
+                    return NULL;
+                fit->vp = PTRTOSKINOFFSET(skinbuf, svp);
+            }
+            /* measured against the named viewport, not the one being drawn */
+            return skin_lyrics_get_wrapped(state->id3,
+                    state->id3->elapsed + state->ff_rewind_count,
+                    fit->rel, fit->trans, 1, svp->vp.width, svp->vp.font,
+                    buf, buf_size) ? "w" : NULL;
+        }
+        case SKIN_TOKEN_LYRICS_AVAILABLE:
+            return skin_lyrics_available(state->id3) ? "l" : NULL;
+        case SKIN_TOKEN_TEXT_ELLIPSIZE:
+        case SKIN_TOKEN_TEXT_FITS:
+        case SKIN_TOKEN_TEXT_ROW:
+        {
+            /* first param is a tag: get its text */
+            char *skinbuf = get_skin_buffer(data);
+            struct skin_element *element = SKINOFFSETTOPTR(skinbuf, token->value.data);
+            if (!element || element->params_count < 1)
+                return NULL;
+            struct skin_tag_parameter *params = SKINOFFSETTOPTR(skinbuf, element->params);
+            struct skin_element *inner = SKINOFFSETTOPTR(skinbuf, params[0].data.code);
+            if (!inner)
+                return NULL;
+            char text[MAX_PATH];
+            const char *v = get_token_value(gwps, SKINOFFSETTOPTR(skinbuf, inner->data),
+                                            offset, text, sizeof(text), NULL);
+            if (!v || !*v)
+                return NULL;
+            if (v != text)
+                strmemccpy(text, v, sizeof(text));
+            struct viewport *vp = *gwps->display->current_viewport;
+            if (token->type == SKIN_TOKEN_TEXT_ELLIPSIZE)
+                return skin_text_ellipsize(text, vp->width, vp->font, buf, buf_size);
+            if (token->type == SKIN_TOKEN_TEXT_ROW)
+                return skin_text_row(text, params[1].data.number,
+                                     vp->width, vp->font, buf, buf_size);
+            /* TEXT_FITS: measured against the named viewport */
+            struct skin_viewport *svp =
+                skin_find_item(SKINOFFSETTOPTR(skinbuf, params[1].data.text),
+                               SKIN_FIND_VP, data);
+            if (!svp)
+                return NULL;
+            return skin_text_fits(text, svp->vp.width, svp->vp.font) ? "f" : NULL;
+        }
+        case SKIN_TOKEN_LYRICS_TRANSLATED:
+            return skin_lyrics_has_translations(state->id3) ? "t" : NULL;
+        case SKIN_TOKEN_LYRICS_VIEW:
+            return skin_lyrics_view ? "v" : NULL;
+#endif
         case SKIN_TOKEN_LOGICAL_IF:
         {
             struct logical_if *lif = SKINOFFSETTOPTR(get_skin_buffer(data), token->value.data);

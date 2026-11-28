@@ -110,6 +110,21 @@ struct gui_img {
     bool dither;
 };
 
+/* %yt(n, label): lyric line n needs two rows in the viewport `label` */
+struct lyric_fit {
+    int rel;
+    bool trans;                             /* measure the translation */
+    OFFSETTYPE(char*) label;
+    OFFSETTYPE(struct skin_viewport*) vp;   /* resolved on first use */
+};
+
+/* line offset, wrap row and translation flag of the lyric tags, packed into
+ * wps_token.value.i (an unsigned short) */
+#define LYRIC_PACK(rel, row, trans) (((rel) + 128) | ((row) << 8) | ((trans) << 9))
+#define LYRIC_REL(v)   ((int)((v) & 0xff) - 128)
+#define LYRIC_ROW(v)   (((v) >> 8) & 1)
+#define LYRIC_TRANS(v) (((v) >> 9) & 1)
+
 struct image_display {
     OFFSETTYPE(char*) label;
     OFFSETTYPE(struct wps_token*) token; /* the token to get the subimage number from */

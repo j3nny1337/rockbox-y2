@@ -392,10 +392,159 @@ int sdl_event_filter(void *userdata, SDL_Event * event)
 }
 #endif
 
+#if defined(SIMULATOR)
+/* Headless driving for development: if RB_SIM_CMDS names a FIFO, each line
+ * read from it is an SDL key name ("Down", "Return", "Escape", "F5" ...)
+ * that gets a short press, or "wait <ms>". Lets the simulator run with
+ * SDL_VIDEODRIVER=offscreen instead of needing a focused window. */
+#include <string.h>
+static int sim_cmd_thread(void *data)
+{
+    const char *path = data;
+    char line[1024];
+    for (;;)
+    {
+        FILE *f = fopen(path, "r");   /* blocks until a writer opens it */
+        if (!f)
+        {
+            fprintf(stderr, "sim cmd: can't open %s\n", path);
+            return 0;
+        }
+        while (fgets(line, sizeof(line), f))
+        {
+            line[strcspn(line, "\r\n")] = '\0';
+            if (!line[0])
+                continue;
+            if (!strncmp(line, "wait ", 5))
+            {
+                SDL_Delay(atoi(line + 5));
+                continue;
+            }
+            fprintf(stderr, "sim cmd: %s\n", line);
+            if (!strncmp(line, "shot ", 5))
+            {
+                /* save what the LCD shows right now; doesn't need the
+                 * (cooperative) Rockbox threads to get scheduled */
+                extern SDL_Surface *lcd_surface;
+                if (SDL_SaveBMP(lcd_surface, line + 5) != 0)
+                    fprintf(stderr, "sim cmd: shot failed: %s\n", SDL_GetError());
+                continue;
+            }
+#ifdef BUTTON_DPAD_CENTER
+            /* "centrehold <ms>": what the Y2 sends for a held Centre - only
+             * repeat events, no initial press (it delays the click to the
+             * release so a hold doesn't also select) */
+            if (!strncmp(line, "centrehold ", 11))
+            {
+                int ms = atoi(line + 11);
+                for (int t = 0; t < ms; t += 100)
+                {
+                    button_queue_post(BUTTON_DPAD_CENTER|BUTTON_REPEAT, 0);
+                    SDL_Delay(100);
+                }
+                /* the release ends the hold (menus wait for it) */
+                button_queue_post(BUTTON_DPAD_CENTER|BUTTON_REL, 0);
+                SDL_Delay(450);
+                continue;
+            }
+#endif
+#ifdef HAVE_TAGCACHE
+            if (!strcmp(line, "dbinit"))   /* Settings > Database > Initialize Now */
+            {
+                extern bool tagcache_rebuild(void);
+                tagcache_rebuild();
+                continue;
+            }
+#endif
+            if (!strncmp(line, "chord ", 6))  /* "chord <key> <key>": both held */
+            {
+                char *sp = strchr(line + 6, ' ');
+                if (!sp)
+                    continue;
+                *sp = '\0';
+                SDL_Keycode k1 = SDL_GetKeyFromName(line + 6);
+                SDL_Keycode k2 = SDL_GetKeyFromName(sp + 1);
+                if (k1 == SDLK_UNKNOWN || k2 == SDLK_UNKNOWN)
+                {
+                    printf("sim cmd: unknown chord key\n");
+                    continue;
+                }
+                SDL_Event e1, e2;
+                memset(&e1, 0, sizeof(e1));
+                e1.type = SDL_KEYDOWN;
+                e1.key.state = SDL_PRESSED;
+                e1.key.keysym.sym = k1;
+                e2 = e1;
+                e2.key.keysym.sym = k2;
+                SDL_PushEvent(&e1);
+                SDL_Delay(30);
+                SDL_PushEvent(&e2);
+                SDL_Delay(200);
+                e1.type = e2.type = SDL_KEYUP;
+                e1.key.state = e2.key.state = SDL_RELEASED;
+                SDL_PushEvent(&e2);
+                SDL_PushEvent(&e1);
+                SDL_Delay(450);
+                continue;
+            }
+            int hold_ms = 150;
+            const char *keyname = line;
+            if (!strncmp(line, "hold ", 5))  /* "hold <ms> <key>" */
+            {
+                char *sp = strchr(line + 5, ' ');
+                if (sp)
+                {
+                    hold_ms = atoi(line + 5);
+                    keyname = sp + 1;
+                }
+            }
+            SDL_Keycode k = SDL_GetKeyFromName(keyname);
+            if (k == SDLK_UNKNOWN)
+            {
+                printf("sim cmd: unknown key '%s'\n", line);
+                continue;
+            }
+            SDL_Event ev;
+            memset(&ev, 0, sizeof(ev));
+            ev.type = SDL_KEYDOWN;
+            ev.key.state = SDL_PRESSED;
+            ev.key.keysym.sym = k;
+            SDL_PushEvent(&ev);
+            SDL_Delay(hold_ms);   /* Rockbox makes its own repeats */
+            ev.type = SDL_KEYUP;
+            ev.key.state = SDL_RELEASED;
+            SDL_PushEvent(&ev);
+            SDL_Delay(450);
+        }
+        fclose(f);
+    }
+    return 0;
+}
+#endif
+
+void sim_start_cmd_thread(void)
+{
+#if defined(SIMULATOR)
+    static bool started = false;
+    const char *cmds = getenv("RB_SIM_CMDS");
+    if (!started && cmds && *cmds)
+    {
+        started = true;
+        setvbuf(stdout, NULL, _IONBF, 0);  /* logs survive a kill */
+        SDL_Thread *t = SDL_CreateThread(sim_cmd_thread, "simcmds", (void *)cmds);
+        fprintf(stderr, "sim cmd: reading %s (%s)\n", cmds, t ? "ok" : SDL_GetError());
+    }
+#endif
+}
+
 void gui_message_loop(void)
 {
     SDL_Event event;
     bool quit;
+
+#if defined(SIMULATOR)
+    sim_start_cmd_thread();
+#endif
 
     do {
         /* wait for the next event */

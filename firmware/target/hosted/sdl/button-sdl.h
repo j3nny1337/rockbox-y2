@@ -31,6 +31,7 @@ extern int sdl_app_has_input_focus;
 
 #ifdef __APPLE__
 int sdl_event_filter(void *userdata, SDL_Event * event);
+void sim_start_cmd_thread(void);
 #endif
 
 bool button_hold(void);

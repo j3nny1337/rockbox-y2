@@ -289,6 +289,11 @@ typedef fb_data pix_t;
 #define ERROR_BUFFER_FULL   -2
 #define ERROR_NO_ARTISTS    -3
 #define ERROR_USER_ABORT    -4
+#define ERROR_DB_BUSY       -5
+
+/* Prefer art made for the 480x360 playing screen (<album>.240x240.jpg) over
+ * the plain <album>.jpg, which may be a small copy made for another player */
+#define PF_ART_SIZE ".240x240"
 
 /* current version for cover cache */
 #define CACHE_VERSION 9
@@ -296,6 +301,59 @@ typedef fb_data pix_t;
 #define CONFIG_VERSION 1
 #define CONFIG_FILE "pictureflow.cfg"
 #define INDEX_HDR "PFID"
+
+/* Browse modes, chosen by a "pf:" parameter (see parse_browse_param()):
+ *   pf:albums           every album (the normal PictureFlow view)
+ *   pf:artists[:name]   one slide per album artist, starting on `name`
+ *   pf:genres[:name]    one slide per genre, starting on `name`
+ *   pf:artist:<name>    only that album artist's albums
+ *   pf:genre:<name>     only that genre's albums
+ * Artist/genre slides use PF_IMAGE_DIR/{artists,genres}/<hash>.jpg, where
+ * <hash> is pf_name_hash() of the name as 8 lowercase hex digits. Selecting
+ * one opens its albums; Back from there returns to the artist/genre. */
+#define PF_IMAGE_DIR ROCKBOX_DIR "/pictureflow"
+enum pf_browse_mode { PF_MODE_ALBUMS = 0, PF_MODE_ARTISTS, PF_MODE_GENRES };
+enum pf_browse_filter { PF_FILTER_NONE = 0, PF_FILTER_ARTIST, PF_FILTER_GENRE };
+static int pf_mode = PF_MODE_ALBUMS;
+static int pf_filter = PF_FILTER_NONE;
+static char pf_mode_value[MAX_PATH];        /* filter value or starting slide */
+static char pf_chain_param[MAX_PATH + 16];  /* parameter for the next view */
+
+static inline bool pf_alt_view(void)
+{
+    return pf_mode != PF_MODE_ALBUMS || pf_filter != PF_FILTER_NONE;
+}
+
+/* Only the plain album view saves settings and position: the other views
+ * have different slide lists and must not overwrite its saved state. */
+static int pf_configfile_save(const char *filename, const struct configdata *cfg,
+                              int num_items, int version)
+{
+    if (pf_alt_view())
+        return 0;
+    return configfile_save(filename, cfg, num_items, version);
+}
+#define configfile_save pf_configfile_save
+
+/* FNV-1a style hash of `s` with ASCII lowercased, bytes taken as unsigned so
+ * it's the same on every target (the image tools on the computer use it too). */
+static unsigned int pf_name_hash(const char *s)
+{
+    unsigned int hash = 0x811C9DC5;
+    for (const unsigned char *p = (const unsigned char *)s; *p; p++)
+    {
+        unsigned char c = *p;
+        if (c >= 'A' && c <= 'Z')
+            c += 'a' - 'A';
+        hash = (hash ^ c) * 16777619u;
+    }
+    hash += hash << 13;
+    hash ^= hash >> 7;
+    hash += hash << 3;
+    hash ^= hash >> 17;
+    hash += hash << 5;
+    return hash;
+}
 
 /** structs we use */
 struct pf_config_t
@@ -1591,6 +1649,7 @@ retry_artist_lookup:
  next time PictureFlow is launched*/
 
 static int save_album_index(void){
+    rb->remove(CACHE_PREFIX "/pictureflow_genres.idx");  /* GENRE_INDEX */
     int fd = rb->creat(ALBUM_INDEX,0666);
 
     struct pf_index_t data;
@@ -2122,6 +2181,14 @@ static bool get_albumart_for_index_from_db(const int slide_index, char *buf,
                                     int buflen)
 {
     bool ret;
+    if (pf_mode != PF_MODE_ALBUMS)
+    {
+        /* artist photo / genre tile prepared on the computer */
+        rb->snprintf(buf, buflen, PF_IMAGE_DIR "/%s/%08x.jpg",
+                     pf_mode == PF_MODE_ARTISTS ? "artists" : "genres",
+                     pf_name_hash(get_album_name(slide_index)));
+        return rb->file_exists(buf);
+    }
     char tcs_buf[TAGCACHE_BUFSZ];
     const long tcs_bufsz = sizeof(tcs_buf);
     if (tcs.valid || !rb->tagcache_search(&tcs, tag_filename))
@@ -2136,7 +2203,8 @@ static bool get_albumart_for_index_from_db(const int slide_index, char *buf,
 
     ret = rb->tagcache_get_next(&tcs, tcs_buf, tcs_bufsz) &&
           retrieve_id3(&id3, tcs.result) &&
-          search_albumart_files(&id3, ":", buf, buflen);
+          (search_albumart_files(&id3, ":" PF_ART_SIZE, buf, buflen) ||
+           search_albumart_files(&id3, ":", buf, buflen));
 
     rb->tagcache_search_finish(&tcs);
     return ret;
@@ -2336,7 +2404,8 @@ static bool incremental_albumart_cache(bool verbose)
     rb->snprintf(aa_cache.pfraw_file, sizeof(aa_cache.pfraw_file),
                  CACHE_PREFIX "/%x%x.pfraw", hash_album, hash_artist);
 
-    if(pf_cfg.update_albumart && pf_cfg.cache_version == CACHE_VERSION
+    if((pf_cfg.update_albumart || pf_alt_view())
+            && pf_cfg.cache_version == CACHE_VERSION
             && rb->file_exists(aa_cache.pfraw_file)) {
         aa_cache.slides++;
         goto aa_success;
@@ -4816,7 +4885,10 @@ static void draw_album_text(void)
     if ((pf_cfg.show_album_name == ALBUM_AND_ARTIST_TOP)
         || (pf_cfg.show_album_name == ALBUM_AND_ARTIST_BOTTOM)){
 
-        if (album_idx != (int) pf_idx.album_untagged_idx)
+        /* hide the "<Untagged>" placeholder name; compare the text, since
+         * album_untagged_idx isn't restored with a cached album index and
+         * its 0 default matches whichever album is first in the name list */
+        if (rb->strcmp(albumtxt, UNTAGGED))
             mylcd_putsxy(albumtxt_x, albumtxt_y, album_and_year);
 
         artisttxt = get_album_artist(albumtxt_index);
@@ -4838,6 +4910,349 @@ static void error_wait(const char *message)
     while (rb->get_action(CONTEXT_STD, 1) == ACTION_NONE)
         rb->yield();
     rb->sleep(2 * HZ);
+}
+
+/* text base for compare_slide_titles() */
+static const char *pf_sort_text;
+static int compare_slide_titles(const void *a_v, const void *b_v)
+{
+    const struct album_data *a = a_v, *b = b_v;
+    return rb->strcasecmp(pf_sort_text + a->name_idx, pf_sort_text + b->name_idx);
+}
+
+static int add_slide_text(char *text, size_t *len, size_t size, const char *str)
+{
+    size_t n = rb->strlen(str) + 1;
+    if (*len + n > size)
+        return -1;
+    int off = *len;
+    rb->memcpy(text + *len, str, n);
+    *len += n;
+    return off;
+}
+
+/* Genre -> albums table: which album index entries have tracks in each genre.
+ * Built from the database the first time it's needed (a search per genre,
+ * a few seconds on a hard drive) and saved as GENRE_INDEX, which is removed
+ * whenever the album index is rebuilt. */
+#define GENRE_INDEX CACHE_PREFIX "/pictureflow_genres.idx"
+#define GENRE_HDR "PFGN"
+#define MAX_GENRES 64
+#define GENRE_TEXT_SIZE 2048
+
+struct pf_genre {
+    int name_idx;   /* offset into text */
+    int first;      /* first of its album seeks in members[] */
+    int count;      /* album index entries in the genre */
+};
+
+struct pf_genre_table {
+    int n;
+    int members_ct;
+    int text_len;
+    struct pf_genre *g;
+    long *members;  /* album seeks, grouped by genre */
+    char *text;
+};
+
+struct pf_genre_hdr {
+    char magic[4];
+    int album_ct;   /* album index it was built for */
+    int n, members_ct, text_len;
+};
+
+static void *take_buf(char **buf, size_t *size, size_t n, size_t align)
+{
+    ALIGN_BUFFER(*buf, *size, align);
+    if (*size < n)
+        return NULL;
+    void *p = *buf;
+    *buf += n;
+    *size -= n;
+    return p;
+}
+
+static bool load_genre_table(struct pf_genre_table *t, char **buf, size_t *size)
+{
+    struct pf_genre_hdr hdr;
+    bool ok = false;
+    int fd = rb->open(GENRE_INDEX, O_RDONLY);
+    if (fd < 0)
+        return false;
+    if (rb->read(fd, &hdr, sizeof(hdr)) == sizeof(hdr) &&
+        !rb->memcmp(hdr.magic, GENRE_HDR, 4) && hdr.album_ct == pf_idx.album_ct &&
+        hdr.n >= 0 && hdr.n <= MAX_GENRES && hdr.members_ct >= 0 &&
+        hdr.text_len >= 0 && hdr.text_len <= GENRE_TEXT_SIZE)
+    {
+        t->n = hdr.n;
+        t->members_ct = hdr.members_ct;
+        t->text_len = hdr.text_len;
+        size_t gsz = t->n * sizeof(*t->g), msz = t->members_ct * sizeof(long);
+        t->g = take_buf(buf, size, gsz, alignof(struct pf_genre));
+        t->members = take_buf(buf, size, msz, sizeof(long));
+        t->text = take_buf(buf, size, t->text_len, 1);
+        ok = t->g && t->members && t->text &&
+             rb->read(fd, t->g, gsz) == (ssize_t)gsz &&
+             rb->read(fd, t->members, msz) == (ssize_t)msz &&
+             rb->read(fd, t->text, t->text_len) == t->text_len;
+        /* don't trust a damaged file: every name and member range must be
+         * inside what was read (it's rebuilt from the database if not) */
+        if (ok && t->n > 0 && (t->text_len == 0 || t->text[t->text_len - 1]))
+            ok = false;
+        for (int k = 0; ok && k < t->n; k++)
+            if (t->g[k].name_idx < 0 || t->g[k].name_idx >= t->text_len ||
+                t->g[k].first < 0 || t->g[k].count < 0 ||
+                t->g[k].first > t->members_ct - t->g[k].count)
+                ok = false;
+    }
+    rb->close(fd);
+    return ok;
+}
+
+static void save_genre_table(const struct pf_genre_table *t)
+{
+    struct pf_genre_hdr hdr = { .album_ct = pf_idx.album_ct, .n = t->n,
+                                .members_ct = t->members_ct,
+                                .text_len = t->text_len };
+    rb->memcpy(hdr.magic, GENRE_HDR, 4);
+    int fd = rb->creat(GENRE_INDEX, 0666);
+    if (fd < 0)
+        return;
+    bool ok = rb->write(fd, &hdr, sizeof(hdr)) == sizeof(hdr) &&
+        rb->write(fd, t->g, t->n * sizeof(*t->g)) == (ssize_t)(t->n * sizeof(*t->g)) &&
+        rb->write(fd, t->members, t->members_ct * sizeof(long)) ==
+            (ssize_t)(t->members_ct * sizeof(long)) &&
+        rb->write(fd, t->text, t->text_len) == t->text_len;
+    rb->close(fd);
+    if (!ok)
+        rb->remove(GENRE_INDEX);
+}
+
+/* fills *t, taking its memory from *buf */
+static int get_genre_table(struct pf_genre_table *t, char **buf, size_t *size)
+{
+    char *start = *buf;
+    size_t start_size = *size;
+    if (load_genre_table(t, buf, size))
+        return SUCCESS;
+    *buf = start;
+    *size = start_size;
+
+    static char tcs_buf[TAGCACHE_BUFSZ];   /* off the plugin stack */
+    long seeks[MAX_GENRES];
+    int max_members = pf_idx.album_ct * 4;
+    t->g = take_buf(buf, size, MAX_GENRES * sizeof(*t->g), alignof(struct pf_genre));
+    t->members = take_buf(buf, size, max_members * sizeof(long), sizeof(long));
+    t->text = take_buf(buf, size, GENRE_TEXT_SIZE, 1);
+    /* scratch, after everything we keep */
+    unsigned char *mark = take_buf(buf, size, pf_idx.album_ct, 1);
+    if (!t->g || !t->members || !t->text || !mark)
+        return ERROR_BUFFER_FULL;
+    t->n = t->members_ct = t->text_len = 0;
+
+    if (!rb->tagcache_search(&tcs, tag_genre))
+        return ERROR_DB_BUSY;
+    while (t->n < MAX_GENRES && rb->tagcache_get_next(&tcs, tcs_buf, sizeof(tcs_buf)))
+    {
+        size_t len = t->text_len;
+        int off;
+        if (!tcs.result[0] ||
+            (off = add_slide_text(t->text, &len, GENRE_TEXT_SIZE, tcs.result)) < 0)
+            continue;
+        t->text_len = len;
+        t->g[t->n].name_idx = off;
+        seeks[t->n++] = tcs.result_seek;
+    }
+    rb->tagcache_search_finish(&tcs);
+
+    /* the search returns an entry per track: mark the album index entries
+     * the genre's tracks belong to */
+    for (int k = 0; k < t->n; k++)
+    {
+        rb->memset(mark, 0, pf_idx.album_ct);
+        if (!rb->tagcache_search(&tcs, tag_album))
+            return ERROR_DB_BUSY;
+        rb->tagcache_search_add_filter(&tcs, tag_genre, seeks[k]);
+        while (rb->tagcache_get_next(&tcs, tcs_buf, sizeof(tcs_buf)))
+            for (int i = 0; i < pf_idx.album_ct; i++)
+                if (pf_idx.album_index[i].seek == tcs.result_seek)
+                    mark[i] = 1;
+        rb->tagcache_search_finish(&tcs);
+        t->g[k].first = t->members_ct;
+        t->g[k].count = 0;
+        for (int i = 0; i < pf_idx.album_ct; i++)
+            if (mark[i] && t->members_ct < max_members)
+            {
+                t->members[t->members_ct++] = pf_idx.album_index[i].seek;
+                t->g[k].count++;
+            }
+    }
+    *buf = (char *)mark;            /* hand the scratch back */
+    *size += pf_idx.album_ct;
+    save_genre_table(t);
+    return SUCCESS;
+}
+
+/* Turn the album index into the slide list for pf_mode / pf_filter. */
+static int apply_browse_mode(void)
+{
+    char *buf = pf_idx.buf;
+    size_t buf_size = pf_idx.buf_sz;
+    int i, n = 0;
+
+    if (pf_filter == PF_FILTER_ARTIST)
+    {
+        for (i = 0; i < pf_idx.album_ct; i++)
+            if (!rb->strcasecmp(get_album_artist(i), pf_mode_value))
+                pf_idx.album_index[n++] = pf_idx.album_index[i];
+        pf_idx.album_ct = n;
+        return SUCCESS;
+    }
+
+    if (pf_filter == PF_FILTER_GENRE)
+    {
+        struct pf_genre_table t;
+        int ret = get_genre_table(&t, &buf, &buf_size);
+        if (ret < SUCCESS)
+            return ret;
+        for (int k = 0; k < t.n; k++)
+        {
+            if (rb->strcasecmp(t.text + t.g[k].name_idx, pf_mode_value))
+                continue;
+            const long *m = t.members + t.g[k].first;
+            for (i = 0; i < pf_idx.album_ct; i++)
+                for (int j = 0; j < t.g[k].count; j++)
+                    if (pf_idx.album_index[i].seek == m[j])
+                    {
+                        pf_idx.album_index[n++] = pf_idx.album_index[i];
+                        break;
+                    }
+            break;
+        }
+        pf_idx.album_ct = n;
+        return SUCCESS;
+    }
+
+    /* artists or genres: a new slide list, titles and "N albums" subtitles
+     * in one text buffer that serves as both album and artist names */
+    struct pf_genre_table genres = { 0 };
+    if (pf_mode == PF_MODE_GENRES)
+    {
+        int ret = get_genre_table(&genres, &buf, &buf_size);
+        if (ret < SUCCESS)
+            return ret;
+    }
+    int max = pf_mode == PF_MODE_ARTISTS ? pf_idx.album_ct : MAX_GENRES;
+    ALIGN_BUFFER(buf, buf_size, alignof(struct album_data));
+    struct album_data *slides = (struct album_data *)buf;
+    if (buf_size < max * sizeof(*slides) + 64)
+        return ERROR_BUFFER_FULL;
+    buf += max * sizeof(*slides);
+    buf_size -= max * sizeof(*slides);
+    char *text = buf;
+    size_t len = 0;
+
+    if (pf_mode == PF_MODE_ARTISTS)
+    {
+        for (i = 0; i < pf_idx.album_ct; i++)
+        {
+            const char *artist = get_album_artist(i);
+            int k;
+            for (k = 0; k < n; k++)
+                if (!rb->strcasecmp(text + slides[k].name_idx, artist))
+                    break;
+            if (k < n)
+            {
+                slides[k].year++;           /* album count, for now */
+                continue;
+            }
+            int off = add_slide_text(text, &len, buf_size, artist);
+            if (off < 0)
+                return ERROR_BUFFER_FULL;
+            slides[n].name_idx = off;
+            slides[n].year = 1;
+            slides[n].seek = slides[n].artist_seek = -1;
+            n++;
+        }
+    }
+    else
+    {
+        for (int k = 0; k < genres.n && n < max; k++)
+        {
+            int off = add_slide_text(text, &len, buf_size,
+                                     genres.text + genres.g[k].name_idx);
+            if (off < 0)
+                return ERROR_BUFFER_FULL;
+            slides[n].name_idx = off;
+            slides[n].seek = slides[n].artist_seek = -1;
+            slides[n].year = genres.g[k].count;   /* album count, for now */
+            n++;
+        }
+    }
+
+    for (int k = 0; k < n; k++)
+    {
+        char sub[24];
+        rb->snprintf(sub, sizeof(sub), slides[k].year == 1 ? "%d album" : "%d albums",
+                     slides[k].year);
+        int off = add_slide_text(text, &len, buf_size, sub);
+        if (off < 0)
+            return ERROR_BUFFER_FULL;
+        slides[k].artist_idx = off;
+        slides[k].year = 0;
+    }
+
+    pf_sort_text = text;
+    rb->qsort(slides, n, sizeof(*slides), compare_slide_titles);
+
+    pf_idx.album_index = slides;
+    pf_idx.album_ct = n;
+    /* none of these slides is the "untagged album" entry */
+    pf_idx.album_untagged_idx = (unsigned int)-1;
+    pf_idx.album_names = pf_idx.artist_names = text;
+    pf_idx.artist_len = len;
+    pf_idx.buf = text + len;
+    pf_idx.buf_sz = buf_size - len;
+    return SUCCESS;
+}
+
+static void parse_browse_param(const char *p)
+{
+    static const struct { const char *prefix; int mode, filter; } views[] = {
+        { "artists", PF_MODE_ARTISTS, PF_FILTER_NONE },
+        { "genres",  PF_MODE_GENRES,  PF_FILTER_NONE },
+        { "artist:", PF_MODE_ALBUMS,  PF_FILTER_ARTIST },
+        { "genre:",  PF_MODE_ALBUMS,  PF_FILTER_GENRE },
+        { "albums",  PF_MODE_ALBUMS,  PF_FILTER_NONE },
+    };
+    pf_mode_value[0] = '\0';
+    for (unsigned i = 0; i < ARRAYLEN(views); i++)
+    {
+        size_t n = rb->strlen(views[i].prefix);
+        if (rb->strncmp(p, views[i].prefix, n))
+            continue;
+        pf_mode = views[i].mode;
+        pf_filter = views[i].filter;
+        p += n;
+        if (*p == ':')
+            p++;
+        rb->strlcpy(pf_mode_value, p, sizeof(pf_mode_value));
+        return;
+    }
+}
+
+/* start on the slide named pf_mode_value (artist/genre list), else the first */
+static void set_browse_initial_slide(void)
+{
+    int idx = 0;
+    if (pf_filter == PF_FILTER_NONE && pf_mode_value[0])
+        for (int i = 0; i < pf_idx.album_ct; i++)
+            if (!rb->strcasecmp(get_album_name(i), pf_mode_value))
+            {
+                idx = i;
+                break;
+            }
+    set_current_slide(idx);
 }
 
 static bool init(void)
@@ -4937,6 +5352,44 @@ static bool init(void)
     }
     else if (ret == ERROR_USER_ABORT)
         return false;
+
+    if (pf_alt_view())
+    {
+        ret = apply_browse_mode();
+        if (ret == ERROR_BUFFER_FULL)
+        {
+            error_wait("Not enough memory");
+            return false;
+        }
+        else if (ret == ERROR_DB_BUSY)
+        {
+            error_wait(rb->str(LANG_TAGCACHE_BUSY));
+            return false;
+        }
+        else if (pf_idx.album_ct == 0)
+        {
+            error_wait(pf_mode == PF_MODE_ALBUMS ? "No albums found" : "Nothing found");
+            return false;
+        }
+        /* cache this view's slides from the start (the saved position
+         * belongs to the album view), unless they're all cached already */
+        aa_cache.idx = 0;
+        aa_cache.inspected = pf_idx.album_ct;
+        for (int i = 0; i < pf_idx.album_ct; i++)
+        {
+            char pfraw[MAX_PATH];
+            rb->snprintf(pfraw, sizeof(pfraw), CACHE_PREFIX "/%x%x.pfraw",
+                         mfnv(get_album_name(i)), mfnv(get_album_artist(i)));
+            if (!rb->file_exists(pfraw) &&
+                /* artists/genres without a picture never get one */
+                (pf_mode == PF_MODE_ALBUMS ||
+                 get_albumart_for_index_from_db(i, pfraw, sizeof(pfraw))))
+            {
+                aa_cache.inspected = 0;
+                break;
+            }
+        }
+    }
 
     number_of_slides = pf_idx.album_ct;
 
@@ -5064,6 +5517,184 @@ static bool prompt_reinit(void)
   Main function that also contain the main plasma
   algorithm.
  */
+/* ---------------------------------------------------------------------- */
+/* Album track list, shown with the standard list so it uses the theme
+ * (status bar, fonts, icons, selection bar) like the rest of Rockbox.     */
+
+#define TRACK_LIST_EMPTY (-100)
+
+static const struct button_mapping pf_context_tracklist[] =
+{
+#if CONFIG_KEYPAD == ANDROID_PAD
+    /* Y2: holding Centre opens the context menu, as elsewhere on the Y2 */
+    {ACTION_STD_CONTEXT, BUTTON_DPAD_CENTER|BUTTON_REPEAT, BUTTON_NONE},
+#endif
+    LAST_ITEM_IN_LIST__NEXTLIST(CONTEXT_LIST)
+};
+
+static const struct button_mapping *get_tracklist_context_map(int context)
+{
+    (void)context;
+    return pf_context_tracklist;
+}
+
+static const char *track_list_get_name(int selected_item, void *data,
+                                       char *buffer, size_t buffer_len)
+{
+    (void)data; (void)buffer; (void)buffer_len;
+    char *name = get_track_name(selected_item);
+    return name ? name : "";
+}
+
+static enum themable_icons track_list_get_icon(int selected_item, void *data)
+{
+    (void)selected_item; (void)data;
+    return Icon_Audio;
+}
+
+/* the status bar may redraw over the list (e.g. when playback starts and
+ * its mini player appears) and then asks the UI to redraw itself */
+static bool track_list_redraw;
+static void track_list_ui_update(unsigned short id, void *data)
+{
+    (void)id; (void)data;
+    track_list_redraw = true;
+}
+
+static void track_list_setup(struct gui_synclist *list)
+{
+    rb->gui_synclist_init(list, track_list_get_name, NULL, false, 1, NULL);
+    rb->gui_synclist_set_title(list, get_album_name(center_index), Icon_Audio);
+    rb->gui_synclist_set_icon_callback(list,
+            rb->global_settings->show_icons ? track_list_get_icon : NULL);
+    rb->gui_synclist_set_nb_items(list, pf_tracks.count);
+    rb->gui_synclist_select_item(list, pf_tracks.sel);
+    rb->gui_synclist_draw(list);
+}
+
+/**
+  Run the track list of the centre album until the user leaves it.
+  Returns 0 to go back to the covers, TRACK_LIST_EMPTY if the album has no
+  tracks, or a plugin_status (e.g. PLUGIN_GOTO_WPS) to exit with.
+ */
+static int run_track_list(void)
+{
+    struct gui_synclist list;
+    int ret = 0;
+    bool done = false;
+
+#ifdef USEGSLIB
+    grey_show(false);
+#endif
+    FOR_NB_SCREENS(i)
+        rb->viewportmanager_theme_enable(i, true, NULL);
+
+    if (center_slide.slide_index != pf_tracks.cur_idx)
+    {
+#ifdef HAVE_TC_RAMCACHE
+        if (!rb->tagcache_is_in_ram())
+#endif
+            rb->splash(0, ID2P(LANG_WAIT));
+        create_track_index(center_slide.slide_index);
+        if (pf_tracks.count == 0)
+        {
+            ret = TRACK_LIST_EMPTY;
+            done = true;
+        }
+        else
+            reset_track_list();
+    }
+
+    if (!done)
+    {
+        track_list_setup(&list);
+        rb->add_event(GUI_EVENT_NEED_UI_UPDATE, track_list_ui_update);
+    }
+
+    while (!done)
+    {
+        if (track_list_redraw)
+        {
+            track_list_redraw = false;
+            rb->gui_synclist_draw(&list);
+        }
+        int action = rb->get_custom_action(CONTEXT_PLUGIN, HZ/2,
+                                           get_tracklist_context_map);
+        if (action == ACTION_REDRAW)
+        {
+            rb->gui_synclist_draw(&list);
+            continue;
+        }
+        if (rb->gui_synclist_do_button(&list, &action))
+            continue;
+        pf_tracks.sel = rb->gui_synclist_get_sel_pos(&list);
+
+        switch (action)
+        {
+            case ACTION_STD_OK:
+#if PF_PLAYBACK_CAPABLE
+                if (pf_cfg.auto_wps != 0)
+                {
+                    if (start_playback(true))
+                    {
+                        ret = PLUGIN_GOTO_WPS;
+                        done = true;
+                        break;
+                    }
+                }
+                else
+                    start_playback(false);
+#endif
+                track_list_setup(&list);
+                break;
+
+            case ACTION_STD_CANCEL:
+            case ACTION_STD_MENU:   /* iPod: Menu goes back, as in menus */
+                done = true;
+                break;
+
+#if PF_PLAYBACK_CAPABLE
+            case ACTION_STD_CONTEXT:
+                if (context_menu_ready())
+                {
+                    int r = context_menu();
+                    context_menu_cleanup();
+                    if (r != 0)
+                    {
+                        ret = r;
+                        done = true;
+                        break;
+                    }
+                }
+                track_list_setup(&list);
+                break;
+#endif
+
+            default:
+                if (rb->default_event_handler(action) == SYS_USB_CONNECTED)
+                {
+                    ret = PLUGIN_USB_CONNECTED;
+                    done = true;
+                }
+                break;
+        }
+    }
+
+    rb->remove_event(GUI_EVENT_NEED_UI_UPDATE, track_list_ui_update);
+    track_list_redraw = false;
+    rb->lcd_scroll_stop();
+    FOR_NB_SCREENS(i)
+        rb->viewportmanager_theme_undo(i, false);
+#ifdef USEGSLIB
+    grey_show(true);
+#elif LCD_DEPTH > 1 && defined(HAVE_LCD_COLOR)
+    rb->lcd_set_background(N_BRIGHT(0));
+    rb->lcd_set_foreground(N_BRIGHT(255));
+#endif
+    mylcd_set_drawmode(DRMODE_FG);
+    return ret;
+}
+
 static int pictureflow_main(void)
 {
     int ret;
@@ -5105,6 +5736,27 @@ static int pictureflow_main(void)
                 instant_update = true;
                 break;
             case pf_show_tracks:
+                if (!show_tracks_while_browsing)
+                {
+                    /* the cover has flipped: show its tracks in a themed
+                     * list; leaving it flips the cover back */
+                    int r = run_track_list();
+                    if (r == TRACK_LIST_EMPTY)
+                    {
+                        pf_state = pf_cover_out;
+                        free_borrowed_tracks();
+                        if (!prompt_reinit())
+                            return PLUGIN_OK;
+                    }
+                    else if (r != 0)
+                        return r;
+                    else
+                    {
+                        pf_state = pf_cover_out;
+                        free_borrowed_tracks();
+                    }
+                    break;
+                }
                 if (!show_track_list() && !prompt_reinit())
                     return PLUGIN_OK;
                 break;
@@ -5167,10 +5819,9 @@ static int pictureflow_main(void)
             get_context_map);
 
         switch (button) {
-        case PF_QUIT:
-            return PLUGIN_OK;
         case PF_WPS:
             return PLUGIN_GOTO_WPS;
+        case PF_QUIT:   /* e.g. iPod Menu: step back like PF_BACK, quit at the top */
         case PF_BACK:
             if (show_tracks_while_browsing)
                 show_tracks_while_browsing = false;
@@ -5184,7 +5835,17 @@ static int pictureflow_main(void)
             else if (pf_state == pf_cover_out)
                 skip_animation_to_idle_state();
             else if (pf_state == pf_idle || pf_state == pf_scrolling)
+            {
+                if (pf_filter != PF_FILTER_NONE)
+                {
+                    rb->snprintf(pf_chain_param, sizeof(pf_chain_param), "pf:%s:%s",
+                                 pf_filter == PF_FILTER_ARTIST ? "artists" : "genres",
+                                 pf_mode_value);
+                    return rb->plugin_open(rb->plugin_get_current_filename(),
+                                           pf_chain_param);
+                }
                 return PLUGIN_OK;
+            }
             break;
         case PF_MENU:
 #ifdef USEGSLIB
@@ -5252,9 +5913,13 @@ static int pictureflow_main(void)
                 show_previous_slide();
             break;
         case PF_SORTING_NEXT:
+            if (pf_mode != PF_MODE_ALBUMS)
+                break;
             sort_albums((pf_cfg.sort_albums_by + 1) % SORT_VALUES_SIZE, false);
             break;
         case PF_SORTING_PREV:
+            if (pf_mode != PF_MODE_ALBUMS)
+                break;
             sort_albums((pf_cfg.sort_albums_by + (SORT_VALUES_SIZE - 1)) % SORT_VALUES_SIZE, false);
             break;
         case PF_JMP:
@@ -5289,6 +5954,8 @@ static int pictureflow_main(void)
             break;
 #if PF_PLAYBACK_CAPABLE
         case PF_CONTEXT:
+            if (pf_mode != PF_MODE_ALBUMS)
+                break;
             if (pf_state == pf_idle || pf_state == pf_scrolling ||
                 pf_state == pf_show_tracks || pf_state == pf_cover_out)
             {
@@ -5317,6 +5984,17 @@ static int pictureflow_main(void)
                 break;
             }
         case PF_SELECT:
+            if (pf_mode != PF_MODE_ALBUMS &&
+                (pf_state == pf_idle || pf_state == pf_scrolling))
+            {
+                if (pf_state == pf_scrolling)
+                    set_current_slide(target);
+                rb->snprintf(pf_chain_param, sizeof(pf_chain_param), "pf:%s:%s",
+                             pf_mode == PF_MODE_ARTISTS ? "artist" : "genre",
+                             get_album_name(center_index));
+                return rb->plugin_open(rb->plugin_get_current_filename(),
+                                       pf_chain_param);
+            }
             if ( pf_state == pf_idle || pf_state == pf_scrolling) {
                 if (pf_state == pf_scrolling)
                     set_current_slide(target);
@@ -5364,6 +6042,11 @@ enum plugin_status plugin_start(const void *parameter)
     int ret;
     const char *file = parameter;
     bool file_id3 = (parameter && (((char *) parameter)[0] == '/'));
+    if (parameter && !rb->strncmp(parameter, "pf:", 3))
+    {
+        parse_browse_param((const char *)parameter + 3);
+        file_id3 = false;
+    }
 
     if (!check_database())
     {
@@ -5374,7 +6057,10 @@ enum plugin_status plugin_start(const void *parameter)
 
     if (init())
     {
-        set_initial_slide(file_id3 ? file : NULL); /* may call splash */
+        if (pf_alt_view())
+            set_browse_initial_slide();
+        else
+            set_initial_slide(file_id3 ? file : NULL); /* may call splash */
 #ifdef USEGSLIB
         grey_show(true);
 #endif

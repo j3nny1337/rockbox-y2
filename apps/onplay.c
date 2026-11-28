@@ -41,6 +41,7 @@
 #include "playlist_viewer.h"
 #include "talk.h"
 #include "onplay.h"
+#include "skin_engine/skin_lyrics.h"
 #include "filetypes.h"
 #include "fileop.h"
 #include "open_plugin.h"
@@ -707,6 +708,17 @@ static int browse_id3_wrapper(void)
 }
 
 /* CONTEXT_WPS items */
+/* Y2 has no free Now Playing button for a hotkey, so the lyrics page toggle
+ * is the first entry of the long-Centre context menu. */
+static int lyrics_view_wrapper(void)
+{
+    skin_lyrics_toggle_view();
+    return GO_TO_WPS;
+}
+MENUITEM_FUNCTION(lyrics_view_item, MENU_FUNC_CHECK_RETVAL,
+                  ID2P(LANG_TOGGLE_LYRICS_VIEW), lyrics_view_wrapper,
+                  NULL, Icon_Wps);
+
 MENUITEM_FUNCTION(browse_id3_item, MENU_FUNC_CHECK_RETVAL, ID2P(LANG_MENU_SHOW_ID3_INFO),
                   browse_id3_wrapper, NULL, Icon_NOICON);
 
@@ -1115,6 +1127,7 @@ static int onplaymenu_callback(int action,
 /* used when onplay() is called in the CONTEXT_WPS context */
 MAKE_ONPLAYMENU( wps_onplay_menu, ID2P(LANG_ONPLAY_MENU_TITLE),
            onplaymenu_callback, Icon_Audio,
+           &lyrics_view_item,
            &wps_playlist_menu, &cat_playlist_menu,
            &sound_settings, &playback_settings,
 #ifdef HAVE_TAGCACHE
@@ -1328,6 +1341,11 @@ static const struct hotkey_assignment hotkey_items[] = {
       .lang_id = LANG_BOOKMARK_MENU_LIST,
       .func = HOTKEY_FUNC(bookmark_load_menu, NULL),
       .return_code = ONPLAY_START_PLAY,
+      .flags = HOTKEY_FLAG_WPS },
+    { .action = HOTKEY_LYRICS_VIEW,
+      .lang_id = LANG_TOGGLE_LYRICS_VIEW,
+      .func = HOTKEY_FUNC(skin_lyrics_toggle_view, NULL),
+      .return_code = ONPLAY_OK,
       .flags = HOTKEY_FLAG_WPS },
     { .action = HOTKEY_PROPERTIES,
       .lang_id = LANG_PROPERTIES,

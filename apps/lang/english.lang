@@ -16892,6 +16892,20 @@
   </voice>
 </phrase>
 <phrase>
+  id: LANG_TOGGLE_LYRICS_VIEW
+  desc: WPS hotkey / context menu: show or hide synced lyrics in themes that support it
+  user: core
+  <source>
+    *: "Toggle Lyrics View"
+  </source>
+  <dest>
+    *: "Toggle Lyrics View"
+  </dest>
+  <voice>
+    *: "Toggle Lyrics View"
+  </voice>
+</phrase>
+<phrase>
   id: LANG_VIEW_ALBUMART
   desc: WPS context menu
   user: core

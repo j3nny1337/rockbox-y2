@@ -2120,7 +2120,11 @@ static bool load_skin_bitmaps(struct wps_data *wps_data, char *bmpdir)
                     }
                 }
                 else
+                {
+                    if (debug_wps)
+                        printf("skin: image failed to load: %s\n", path);
                     retval = false;
+                }
             }
         }
     skip:
@@ -2200,6 +2204,8 @@ static bool skin_load_fonts(struct wps_data *data)
         {
             splashf(HZ, ID2P(LANG_FONT_LOAD_ERROR), font->name);
             DEBUGF("Unable to load font %d: '%s'\n", font_id, font->name);
+            if (debug_wps)
+                printf("skin: unable to load font %d: '%s'\n", font_id, font->name);
             font->name = NULL; /* to stop trying to load it again if we fail */
             success = false;
             continue;
@@ -2401,6 +2407,9 @@ static int skin_element_callback(struct skin_element* element, void* data)
                     break;
                 case SKIN_TOKEN_LOGICAL_AND:
                 case SKIN_TOKEN_LOGICAL_OR:
+                case SKIN_TOKEN_TEXT_ELLIPSIZE:   /* these just keep their element; */
+                case SKIN_TOKEN_TEXT_FITS:        /* params are read when drawn */
+                case SKIN_TOKEN_TEXT_ROW:
                     function = parse_logical_andor;
                     break;
                 case SKIN_TOKEN_SUBSTRING:
@@ -2446,6 +2455,39 @@ static int skin_element_callback(struct skin_element* element, void* data)
                 case SKIN_TOKEN_FILE_DIRECTORY:
                     token->value.i = get_param(element, 0)->data.number;
                     break;
+                case SKIN_TOKEN_LYRIC_NEEDS_WRAP:
+                {
+                    struct lyric_fit *fit = skin_buffer_alloc(sizeof(*fit));
+                    if (!fit)
+                        return CALLBACK_ERROR;
+                    fit->rel = get_param(element, 0)->data.number;
+                    fit->label = get_param(element, 1)->data.text;
+                    fit->trans = element->params_count > 2 &&
+                            get_param(element, 2)->data.number;
+                    fit->vp = INVALID_OFFSET;   /* viewport may be defined later */
+                    token->value.data = PTRTOSKINOFFSET(skin_buffer, fit);
+                    break;
+                }
+                case SKIN_TOKEN_LYRIC_LINE:     /* %yl([n[,trans]]) */
+                case SKIN_TOKEN_LYRIC_SINGLE:   /* %ye(n[,trans]) */
+                case SKIN_TOKEN_LYRIC_WRAPPED:  /* %yw(n[,row[,trans]]) */
+                {
+                    int np = element->params_count;
+                    int rel = np > 0 ? get_param(element, 0)->data.number : 0;
+                    int row = 0, trans = 0;
+                    if (token->type == SKIN_TOKEN_LYRIC_WRAPPED)
+                    {
+                        row = np > 1 ? get_param(element, 1)->data.number : 0;
+                        trans = np > 2 ? get_param(element, 2)->data.number : 0;
+                    }
+                    else
+                        trans = np > 1 ? get_param(element, 1)->data.number : 0;
+                    if (rel < -127 || rel > 127 || row < 0 || row > 1 ||
+                        trans < 0 || trans > 1)
+                        return CALLBACK_ERROR;
+                    token->value.i = LYRIC_PACK(rel, row, trans);
+                    break;
+                }
                 case SKIN_TOKEN_FILE_TEXT:
                     function = parse_filetext;
                     break;
@@ -2618,7 +2660,10 @@ bool skin_data_load(enum screen_type screen, struct wps_data *wps_data,
         int fd = open_utf8(buf, O_RDONLY);
 
         if (fd < 0)
+        {
+            if (debug_wps) printf("skin: can't open %s\n", buf);
             return false;
+        }
         /* copy the file's content to the buffer for parsing,
            ensuring that every line ends with a newline char. */
         unsigned int start = 0;
@@ -2659,6 +2704,10 @@ bool skin_data_load(enum screen_type screen, struct wps_data *wps_data,
         if (isfile && debug_wps)
             skin_error_format_message();
 #endif
+        if (isfile && debug_wps)
+            printf("skin parse failed: %s line %d col %d: %s\n", buf,
+                   skin_error_line(), skin_error_col(),
+                   skin_error_message() ? skin_error_message() : "?");
         skin_data_reset(wps_data);
         return false;
     }
@@ -2678,6 +2727,8 @@ bool skin_data_load(enum screen_type screen, struct wps_data *wps_data,
     if (!load_skin_bitmaps(wps_data, bmpdir) ||
         !skin_load_fonts(wps_data))
     {
+        if (isfile && debug_wps)
+            printf("skin load failed: bitmaps or fonts (%s)\n", buf);
         skin_data_reset(wps_data);
         return false;
     }
