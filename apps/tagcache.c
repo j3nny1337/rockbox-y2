@@ -145,6 +145,7 @@ static int copy_playlist_with_absolute_paths(const char *src, const char *dst)
 #ifndef __PCTOOL__
 #include "lang.h"
 #include "eeprom_settings.h"
+#include "audio.h" /* audio_status(): no first-build commit while playing */
 #endif
 #define USR_CANCEL false
 #else/*!defined(PLUGIN)*/
@@ -5356,6 +5357,31 @@ static void tagcache_thread(void)
                 check_done = false;
                 /* fallthrough */
             case SYS_TIMEOUT:
+                /* First boot with auto update on and no database yet: build
+                 * it now, so a new player needs no "Initialize Now". The
+                 * build commits itself; later timeouts then update it. */
+                if (!check_done && !tc_stat.ready
+                    && global_settings.tagcache_autoupdate
+                    && !db_file_exists(TAGCACHE_FILE_MASTER)
+                    && !db_file_exists(TAGCACHE_FILE_TEMP))
+                {
+                    logf("no database: initial build");
+                    tagcache_build();
+                    /* Commit now unless music is playing (the commit takes
+                     * the largest free buffer, which would stop playback);
+                     * otherwise it is committed at the next start as usual. */
+                    if (db_file_exists(TAGCACHE_FILE_TEMP)
+                        && !(audio_status() & AUDIO_STATUS_PLAY))
+                    {
+                        allocate_tempbuf();
+                        if (tempbuf_size > 0)
+                            commit();
+                        free_tempbuf();
+                        tagcache_commit_finalize();
+                    }
+                    check_done = true;
+                    break ;
+                }
                 if (check_done || !tc_stat.ready)
                     break ;
 
