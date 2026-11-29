@@ -12,7 +12,7 @@ import java.io.StringWriter;
 import java.util.HashSet;
 
 public final class Y2Marker {
-    private static final String BUILD_VERSION = "beta2-p17-centre-context-v1";
+    private static final String BUILD_VERSION = "beta-v2.5-stock-3.2.0-dark-default-rc1";
     private static final String MARKER_NAME =
             "y2_rockbox_v99_runtime_completion_marker.txt";
     private static final String DEBUG_NAME =
