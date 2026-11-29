@@ -2121,8 +2121,10 @@ static bool load_skin_bitmaps(struct wps_data *wps_data, char *bmpdir)
                 }
                 else
                 {
+#ifdef DEBUG_SKIN_ENGINE /* simulator and checkwps only */
                     if (debug_wps)
                         printf("skin: image failed to load: %s\n", path);
+#endif
                     retval = false;
                 }
             }
@@ -2204,8 +2206,10 @@ static bool skin_load_fonts(struct wps_data *data)
         {
             splashf(HZ, ID2P(LANG_FONT_LOAD_ERROR), font->name);
             DEBUGF("Unable to load font %d: '%s'\n", font_id, font->name);
+#ifdef DEBUG_SKIN_ENGINE /* simulator and checkwps only */
             if (debug_wps)
                 printf("skin: unable to load font %d: '%s'\n", font_id, font->name);
+#endif
             font->name = NULL; /* to stop trying to load it again if we fail */
             success = false;
             continue;
@@ -2661,7 +2665,9 @@ bool skin_data_load(enum screen_type screen, struct wps_data *wps_data,
 
         if (fd < 0)
         {
+#ifdef DEBUG_SKIN_ENGINE /* simulator and checkwps only */
             if (debug_wps) printf("skin: can't open %s\n", buf);
+#endif
             return false;
         }
         /* copy the file's content to the buffer for parsing,
@@ -2704,10 +2710,12 @@ bool skin_data_load(enum screen_type screen, struct wps_data *wps_data,
         if (isfile && debug_wps)
             skin_error_format_message();
 #endif
+#if defined(DEBUG_SKIN_ENGINE) && defined(SKINPARSER_DEBUG)
         if (isfile && debug_wps)
             printf("skin parse failed: %s line %d col %d: %s\n", buf,
                    skin_error_line(), skin_error_col(),
                    skin_error_message() ? skin_error_message() : "?");
+#endif
         skin_data_reset(wps_data);
         return false;
     }
@@ -2727,8 +2735,10 @@ bool skin_data_load(enum screen_type screen, struct wps_data *wps_data,
     if (!load_skin_bitmaps(wps_data, bmpdir) ||
         !skin_load_fonts(wps_data))
     {
+#ifdef DEBUG_SKIN_ENGINE /* simulator and checkwps only */
         if (isfile && debug_wps)
             printf("skin load failed: bitmaps or fonts (%s)\n", buf);
+#endif
         skin_data_reset(wps_data);
         return false;
     }
