@@ -815,7 +815,13 @@ androidcc () {
         echo "versions newer than r17 are not supported because they do not contain GCC."
         exit
     fi
-    make_toolchain="${make_toolchain} --system=windows-x86_64"
+    # The Y2 project builds on Windows; pick the NDK prebuilts for this host.
+    case "$(uname)" in
+        Darwin) ndk_system=darwin-x86_64 ;;
+        Linux)  ndk_system=linux-x86_64 ;;
+        *)      ndk_system=windows-x86_64 ;;
+    esac
+    make_toolchain="${make_toolchain} --system=${ndk_system}"
 
     # the prebuilt android NDK only supports x86_64 architecture anyway, so we can take shortcuts
     buildhost=$(uname | tr "[:upper:]" "[:lower:]")-x86_64
