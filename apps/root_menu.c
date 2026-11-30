@@ -612,6 +612,25 @@ static struct menu_table menu_table[] = {
 };
 #define MAX_MENU_ITEMS (sizeof(menu_table) / sizeof(struct menu_table))
 static struct menu_item_ex *root_menu__[MAX_MENU_ITEMS];
+/* what the home menu shows: root_menu__ (the configured order, which is what
+ * gets saved) with Now Playing moved to the top while something plays */
+static struct menu_item_ex *root_menu_shown__[MAX_MENU_ITEMS];
+
+static void root_menu_arrange(void)
+{
+    int n = MENU_GET_COUNT(root_menu_.flags), k = 0;
+    bool playing = audio_status() != 0;
+    if (playing)
+        for (int i = 0; i < n; i++)
+            if (root_menu__[i] == &wps_item)
+                root_menu_shown__[k++] = root_menu__[i];
+    for (int i = 0; i < n; i++)
+        if (!playing || root_menu__[i] != &wps_item)
+            root_menu_shown__[k++] = root_menu__[i];
+    for (; k < MAX_MENU_ITEMS; k++)
+        root_menu_shown__[k] = root_menu__[k];
+    root_menu_.submenus = (const struct menu_item_ex **)&root_menu_shown__;
+}
 
 struct menu_table *root_menu_get_options(int *nb_options)
 {
@@ -738,11 +757,11 @@ static int item_callback(int action,
 static int get_selection(int last_screen)
 {
     int i;
-    int len = ARRAYLEN(root_menu__);
+    int len = MENU_GET_COUNT(root_menu_.flags);
     for(i=0; i < len; i++)
     {
-        if (((root_menu__[i]->flags&MENU_TYPE_MASK) == MT_RETURN_VALUE) &&
-            (root_menu__[i]->value == last_screen))
+        if (((root_menu_shown__[i]->flags&MENU_TYPE_MASK) == MT_RETURN_VALUE) &&
+            (root_menu_shown__[i]->value == last_screen))
         {
             return i;
         }
@@ -801,13 +820,13 @@ static int load_context_screen(int selection)
     const struct menu_item_ex *context_menu = NULL;
     int retval = GO_TO_PREVIOUS;
     push_current_activity(ACTIVITY_CONTEXTMENU);
-    if ((root_menu__[selection]->flags&MENU_TYPE_MASK) == MT_RETURN_VALUE)
+    if ((root_menu_shown__[selection]->flags&MENU_TYPE_MASK) == MT_RETURN_VALUE)
     {
-        int item = root_menu__[selection]->value;
+        int item = root_menu_shown__[selection]->value;
         context_menu = items[item].context_menu;
     }
     /* special cases */
-    else if (root_menu__[selection] == &info_menu)
+    else if (root_menu_shown__[selection] == &info_menu)
     {
         context_menu = &system_menu;
     }
@@ -1005,6 +1024,7 @@ void root_menu(void)
             case MENU_SELECTED_EXIT:
                 /* fall through */
             case GO_TO_ROOT:
+                root_menu_arrange();
                 if (last_screen != GO_TO_ROOT)
                     selected = get_selection(last_screen);
                 global_status.last_screen = GO_TO_ROOT; /* We've returned to ROOT */

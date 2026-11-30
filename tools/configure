@@ -3418,7 +3418,11 @@ fi
     sharedir="/data/data/org.rockbox/app_rockbox/rockbox"
     bindir="/data/data/org.rockbox/lib"
     libdir="/data/data/org.rockbox/app_rockbox"
-    memory=8
+    # 32, not 8: Rockbox's one static block (fonts, theme, cover flow and the
+    # playback buffer) was 7.25 MB, smaller than one ~20 MB FLAC. Rockbox kept
+    # retrying the next track while the big one buffered and could stall at a
+    # short track after it (title shown, no art, no sound). The Y2 has plenty.
+    memory=32
     uname=`uname`
     androidcc 19 armeabi "-march=armv7-a -mtune=cortex-a9 -mfloat-abi=softfp"
     tool="cp "

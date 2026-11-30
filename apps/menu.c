@@ -240,6 +240,8 @@ static int init_menu_lists(const struct menu_item_ex *menu,
     current_submenus_menu = (struct menu_item_ex *)menu;
 
     gui_synclist_init(lists,get_menu_item_name,(void*)menu,false,1, parent);
+    if (menu == &root_menu_)
+        lists->wraparound = false;  /* home menu: stop at the top and bottom */
 
     if (menu->flags&MENU_HAS_DESC)
     {

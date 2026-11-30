@@ -142,4 +142,56 @@ int android_brightness_get_percent(void)
     return (int)result;
 }
 
+/* A PowerManager screen wake lock, made once through JNI (the app has the
+ * WAKE_LOCK permission; the APK itself is unchanged). ON_AFTER_RELEASE lets
+ * the normal timeout start again from the release, not from the last key. */
+void android_keep_screen_on(bool on)
+{
+    static jobject wake_lock = NULL;
+    static jmethodID acquire_m = NULL, release_m = NULL;
+    static bool failed = false;
+    JNIEnv *e = env_ptr;
+
+    if (failed || e == NULL || RockboxService_instance == NULL)
+        return;
+    if (wake_lock == NULL)
+    {
+        if (!on)
+            return;
+        jclass ctx = (*e)->FindClass(e, "android/content/Context");
+        jmethodID gss = ctx ? (*e)->GetMethodID(e, ctx, "getSystemService",
+                                 "(Ljava/lang/String;)Ljava/lang/Object;") : NULL;
+        jstring power = (*e)->NewStringUTF(e, "power");
+        jobject pm = gss ? (*e)->CallObjectMethod(e, RockboxService_instance, gss, power) : NULL;
+        jclass pmc = (*e)->FindClass(e, "android/os/PowerManager");
+        jmethodID nwl = pmc ? (*e)->GetMethodID(e, pmc, "newWakeLock",
+                                 "(ILjava/lang/String;)Landroid/os/PowerManager$WakeLock;") : NULL;
+        jstring tag = (*e)->NewStringUTF(e, "rockbox:lyrics");
+        /* SCREEN_BRIGHT_WAKE_LOCK | ON_AFTER_RELEASE */
+        jobject wl = (pm && nwl) ? (*e)->CallObjectMethod(e, pm, nwl, 0x0000000a | 0x20000000, tag) : NULL;
+        jclass wlc = (*e)->FindClass(e, "android/os/PowerManager$WakeLock");
+        jmethodID refc = wlc ? (*e)->GetMethodID(e, wlc, "setReferenceCounted", "(Z)V") : NULL;
+        if (wlc)
+        {
+            acquire_m = (*e)->GetMethodID(e, wlc, "acquire", "()V");
+            release_m = (*e)->GetMethodID(e, wlc, "release", "()V");
+        }
+        if ((*e)->ExceptionCheck(e) || !wl || !refc || !acquire_m || !release_m)
+        {
+            (*e)->ExceptionClear(e);
+            failed = true;              /* never try again: no crash, no lock */
+            return;
+        }
+        (*e)->CallVoidMethod(e, wl, refc, JNI_FALSE);
+        wake_lock = (*e)->NewGlobalRef(e, wl);
+        (*e)->DeleteLocalRef(e, power);
+        (*e)->DeleteLocalRef(e, tag);
+        (*e)->DeleteLocalRef(e, pm);
+        (*e)->DeleteLocalRef(e, wl);
+    }
+    (*e)->CallVoidMethod(e, wake_lock, on ? acquire_m : release_m);
+    if ((*e)->ExceptionCheck(e))
+        (*e)->ExceptionClear(e);
+}
+
 #endif /* CONFIG_PLATFORM & PLATFORM_ANDROID */ 

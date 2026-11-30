@@ -798,7 +798,7 @@ static void config_set_defaults(struct pf_config_t *cfg)
      cfg->num_slides = VISIBLE_CACHE_RADIUS;
      cfg->zoom = 100;
      cfg->show_fps = false;
-     cfg->auto_wps = 0;
+     cfg->auto_wps = 2;   /* via track list: a picked track opens Now Playing */
      cfg->last_album = 0;
      cfg->backlight_mode = 0;
      cfg->resize = true;
@@ -2404,7 +2404,7 @@ static bool incremental_albumart_cache(bool verbose)
     rb->snprintf(aa_cache.pfraw_file, sizeof(aa_cache.pfraw_file),
                  CACHE_PREFIX "/%x%x.pfraw", hash_album, hash_artist);
 
-    if((pf_cfg.update_albumart || pf_alt_view())
+    if((pf_cfg.update_albumart || pf_alt_view() || !verbose)
             && pf_cfg.cache_version == CACHE_VERSION
             && rb->file_exists(aa_cache.pfraw_file)) {
         aa_cache.slides++;
@@ -3599,20 +3599,11 @@ static bool sort_albums(int new_sorting, bool from_settings)
         ID2P(LANG_NAME)
     };
 
-    /* Only change sorting once artwork has been inspected */
-    if (aa_cache.inspected < pf_idx.album_ct)
-    {
-#ifdef USEGSLIB
-        if (!from_settings)
-            grey_show(false);
-#endif
-        rb->splash(HZ*2, rb->str(LANG_WAIT_FOR_CACHE));
-#ifdef USEGSLIB
-        if (!from_settings)
-            grey_show(true);
-#endif
-        return false;
-    }
+    /* Sorting used to wait until every cover had been cached ("Wait for
+     * cache"), which on a big library took minutes per visit. Sort now; if
+     * the background pass hasn't finished it starts over in the new order
+     * below, skipping covers it has already cached. */
+    bool restart_cache_pass = aa_cache.inspected < pf_idx.album_ct;
 
     return_to_idle_state();
 
@@ -3638,6 +3629,11 @@ static bool sort_albums(int new_sorting, bool from_settings)
 
     rb->qsort(pf_idx.album_index, pf_idx.album_ct,
                   sizeof(struct album_data), compare_albums);
+    if (restart_cache_pass)
+    {
+        aa_cache.idx = 0;
+        aa_cache.inspected = 0;
+    }
 
     /* Empty cache and restart cover loading thread */
     rb->buflib_init(&buf_ctx, (void *)pf_idx.buf, pf_idx.buf_sz);
@@ -5381,9 +5377,9 @@ static bool init(void)
             rb->snprintf(pfraw, sizeof(pfraw), CACHE_PREFIX "/%x%x.pfraw",
                          mfnv(get_album_name(i)), mfnv(get_album_artist(i)));
             if (!rb->file_exists(pfraw) &&
-                /* artists/genres without a picture never get one */
-                (pf_mode == PF_MODE_ALBUMS ||
-                 get_albumart_for_index_from_db(i, pfraw, sizeof(pfraw))))
+                /* albums, artists and genres without a picture never get
+                 * a cached cover: don't restart the pass for them */
+                get_albumart_for_index_from_db(i, pfraw, sizeof(pfraw)))
             {
                 aa_cache.inspected = 0;
                 break;

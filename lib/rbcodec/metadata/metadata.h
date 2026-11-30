@@ -177,7 +177,10 @@ struct afmt_entry
 /* database of labels and codecs. add formats per above enum */
 extern const struct afmt_entry audio_formats[AFMT_NUM_CODECS];
 
-#if MEMORYSIZE > 8
+/* Y2 (Android): the codecs are system libraries from the official firmware,
+ * built with 8 MB; struct mp3entry must keep their layout, so the 32 MB build
+ * keeps the 8 MB tag buffer sizes (codecs read fields at fixed offsets). */
+#if MEMORYSIZE > 8 && !(CONFIG_PLATFORM & PLATFORM_ANDROID)
 #define ID3V2_BUF_SIZE 1800
 #define ID3V2_MAX_ITEM_SIZE 500
 #elif MEMORYSIZE > 2

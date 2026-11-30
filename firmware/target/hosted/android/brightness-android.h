@@ -13,4 +13,10 @@ int android_brightness_set_percent(int percent);
 /* Get current Android brightness as percentage (0-100) */
 int android_brightness_get_percent(void);
 
+#include <stdbool.h>
+
+/* Hold (true) or release (false) a screen wake lock: keeps the display on
+ * past Android's screen timeout. Used by the lyrics view. */
+void android_keep_screen_on(bool on);
+
 #endif /* BRIGHTNESS_ANDROID_H */ 

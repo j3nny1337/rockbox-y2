@@ -61,6 +61,13 @@
 #include "option_select.h"
 #include "playlist_viewer.h"
 #include "wps.h"
+#include "skin_engine/skin_lyrics.h"
+#ifdef HAVE_ALBUMART
+#include "buffering.h"
+#endif
+#if (CONFIG_PLATFORM & PLATFORM_ANDROID)
+#include "brightness-android.h"
+#endif
 #include "statusbar-skinned.h"
 #include "skin_engine/wps_internals.h"
 #include "open_plugin.h"
@@ -711,7 +718,116 @@ static inline int action_wpsab_single(long button)
  * In either way, call gwps_leave_wps(true), in order to restore the correct
  * "main screen" backdrops and statusbars
  */
+/* The lyrics view keeps the screen on while it shows the lyrics of a playing
+ * track: people read along, and the screen timeout would cut that off. */
+static bool lyrics_awake;
+
+static void lyrics_keep_awake(bool on)
+{
+#if (CONFIG_PLATFORM & PLATFORM_ANDROID)
+    if (on != lyrics_awake)
+        android_keep_screen_on(on);     /* Android owns the screen timeout */
+#elif defined(HAVE_BACKLIGHT)
+    static long last;
+    if (on && TIME_AFTER(current_tick, last + HZ))
+    {
+        backlight_on();                 /* restarts the backlight timeout */
+        last = current_tick;
+    }
+#endif
+    lyrics_awake = on;
+}
+
+static void lyrics_keep_awake_update(void)
+{
+    struct mp3entry *id3 = audio_current_track();
+    int status = audio_status();
+    lyrics_keep_awake(skin_lyrics_view && id3
+                      && (status & AUDIO_STATUS_PLAY)
+                      && !(status & AUDIO_STATUS_PAUSE)
+                      && skin_lyrics_available(id3));
+}
+
+static long gui_wps_show_inner(void);
+
+#ifdef HAVE_ALBUMART
+/* Album art that finishes loading after Now Playing's full draw (Now Playing
+ * opened just as the track started, e.g. from the cover flow's track list)
+ * stayed missing until the next full redraw: redraw once when it's ready. */
+/* playback's slot count is private; it is at most this, and
+ * playback_current_aa_hid() returns an error for slots it doesn't have */
+#define WPS_AA_SLOTS (SKINNABLE_SCREENS_COUNT + 1)
+static void album_art_ready_check(void)
+{
+    static int seen_hid[WPS_AA_SLOTS];
+    static bool seen_ready[WPS_AA_SLOTS];
+    for (int i = 0; i < WPS_AA_SLOTS; i++)
+    {
+        int hid = playback_current_aa_hid(i);
+        void *bmp;
+        bool ready = hid >= 0 && bufgetdata(hid, 0, &bmp) > 0;
+        if (ready && (hid != seen_hid[i] || !seen_ready[i]))
+            skin_request_full_update(WPS);
+        seen_hid[i] = hid;
+        seen_ready[i] = ready;
+    }
+}
+#endif
+
+/* A quick double press of the centre button toggles the lyrics view. A
+ * single press keeps its job (Y2: play/pause, iPod: browse); it now waits
+ * DOUBLE_PRESS_TIME for a possible second press before it runs. */
+#if CONFIG_KEYPAD == ANDROID_PAD
+#define CENTRE_ACTION ACTION_WPS_PLAY
+#define CENTRE_BUTTON BUTTON_DPAD_CENTER
+#elif CONFIG_KEYPAD == IPOD_4G_PAD
+#define CENTRE_ACTION ACTION_WPS_BROWSE
+#define CENTRE_BUTTON BUTTON_SELECT
+#endif
+
+#ifdef CENTRE_ACTION
+#define DOUBLE_PRESS_TIME (HZ*35/100)
+static int stashed_action = ACTION_NONE;
+
+static bool centre_was_pressed(void)
+{
+    int btn = BUTTON_NONE;
+    get_action_statuscode(&btn);
+    return (btn & CENTRE_BUTTON) && !(btn & BUTTON_REMOTE);
+}
+
+static int centre_double_press(int action)
+{
+    if (action != CENTRE_ACTION || !centre_was_pressed())
+        return action;
+    long end = current_tick + DOUBLE_PRESS_TIME;
+    while (TIME_BEFORE(current_tick, end))
+    {
+        int next = get_action(CONTEXT_WPS|ALLOW_SOFTLOCK, end - current_tick);
+        if (next == CENTRE_ACTION && centre_was_pressed())
+        {
+            skin_lyrics_toggle_view();
+            return ACTION_NONE;
+        }
+        /* a press reads as ACTION_UNKNOWN until its release maps to an action */
+        if (next != ACTION_NONE && next != ACTION_UNKNOWN)
+        {
+            stashed_action = next;      /* runs right after the single press */
+            break;
+        }
+    }
+    return action;
+}
+#endif
+
 long gui_wps_show(void)
+{
+    long ret = gui_wps_show_inner();
+    lyrics_keep_awake(false);           /* leaving Now Playing */
+    return ret;
+}
+
+static long gui_wps_show_inner(void)
 {
     long button = 0;
     bool restore = true;
@@ -788,7 +904,22 @@ long gui_wps_show(void)
         if (button && !IS_SYSEVENT(button) )
             storage_spin();
 
+#ifdef CENTRE_ACTION
+        if (stashed_action != ACTION_NONE)
+        {
+            button = stashed_action;
+            stashed_action = ACTION_NONE;
+        }
+        else
+#endif
         button = skin_wait_for_action(WPS, CONTEXT_WPS|ALLOW_SOFTLOCK, HZ/5);
+        lyrics_keep_awake_update();
+#ifdef HAVE_ALBUMART
+        album_art_ready_check();
+#endif
+#ifdef CENTRE_ACTION
+        button = centre_double_press(button);
+#endif
 
         /* Exit if audio has stopped playing. This happens e.g. at end of
            playlist or if using the sleep timer. */

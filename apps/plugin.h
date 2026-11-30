@@ -176,7 +176,10 @@ int plugin_open(const char *plugin, const char *parameter);
  * when this happens please take the opportunity to sort in
  * any new functions "waiting" at the end of the list.
  */
-#define PLUGIN_API_VERSION 273
+/* 274 (rockbox-player, Y2): MEMORYSIZE 8 -> 32. Plugins built for the 8 MB
+ * core crash this one (PictureFlow in buflib_alloc), and a reflash leaves the
+ * player's unpacked plugins in place: refuse them as incompatible instead. */
+#define PLUGIN_API_VERSION 274
 
 /* 239 Marks the removal of ARCHOS HWCODEC and CHARCELL */
 

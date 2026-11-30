@@ -487,6 +487,31 @@ static int sim_cmd_thread(void *data)
                 SDL_Delay(450);
                 continue;
             }
+            if (!strncmp(line, "double ", 7))  /* "double <key>": two quick taps */
+            {
+                SDL_Keycode dk = SDL_GetKeyFromName(line + 7);
+                if (dk == SDLK_UNKNOWN)
+                {
+                    printf("sim cmd: unknown key '%s'\n", line);
+                    continue;
+                }
+                SDL_Event dev;
+                memset(&dev, 0, sizeof(dev));
+                dev.key.keysym.sym = dk;
+                for (int n = 0; n < 2; n++)
+                {
+                    dev.type = SDL_KEYDOWN;
+                    dev.key.state = SDL_PRESSED;
+                    SDL_PushEvent(&dev);
+                    SDL_Delay(70);
+                    dev.type = SDL_KEYUP;
+                    dev.key.state = SDL_RELEASED;
+                    SDL_PushEvent(&dev);
+                    SDL_Delay(110);
+                }
+                SDL_Delay(450);
+                continue;
+            }
             int hold_ms = 150;
             const char *keyname = line;
             if (!strncmp(line, "hold ", 5))  /* "hold <ms> <key>" */

@@ -1081,6 +1081,30 @@ static inline int do_backlight(action_last_t *last, action_cur_t *cur, int actio
 *                   TIMEOUT_BLOCK   to wait for a button press
 *                   Any number >0   to wait that many ticks for a press
 */
+#if CONFIG_KEYPAD == ANDROID_PAD
+/* Y2: the volume buttons change the volume on every screen. Only Now Playing
+ * handled them itself; lists mapped them to ACTION_LIST_VOL*, which only the
+ * list code acted on, so in plugins that inherit the list keymap (the cover
+ * flow) and on screens without it (setting values, prompts, the quick
+ * screen) a press did nothing. Here they change the volume once, for every
+ * screen except those that map the buttons to something else (Now Playing,
+ * the colour chooser). Lists did exactly this (adjust_volume +-1). */
+static void volume_everywhere(action_cur_t *cur)
+{
+    if (cur->action != ACTION_UNKNOWN && cur->action != ACTION_NONE
+#ifdef HAVE_VOLUME_IN_LIST
+        && cur->action != ACTION_LIST_VOLUP && cur->action != ACTION_LIST_VOLDOWN
+#endif
+       )
+        return;
+    unsigned b = cur->button & ~BUTTON_REPEAT;
+    if (b != BUTTON_VOL_UP && b != BUTTON_VOL_DOWN)
+        return;                         /* presses only: not the release */
+    adjust_volume(b == BUTTON_VOL_UP ? 1 : -1);
+    cur->action = ACTION_NONE;
+}
+#endif
+
 static int get_action_worker(action_last_t *last, action_cur_t *cur)
 {
     send_event(GUI_EVENT_ACTIONUPDATE, NULL);
@@ -1102,6 +1126,9 @@ static int get_action_worker(action_last_t *last, action_cur_t *cur)
     button_flip_horizontally(cur->context, &cur->button);
 
     action_code_lookup(last, cur);
+#if CONFIG_KEYPAD == ANDROID_PAD
+    volume_everywhere(cur);
+#endif
 
     do_softlock(last, cur);
 

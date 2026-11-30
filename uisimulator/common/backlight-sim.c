@@ -20,6 +20,7 @@
  ****************************************************************************/
 
 #include <stdbool.h>
+#include <stdio.h>
 #include "config.h"
 #include "backlight.h"
 #include "lcd.h"
@@ -55,6 +56,7 @@ void backlight_hw_brightness(int val)
 
 void backlight_hw_on(void)
 {
+    printf("sim backlight: on\n");   /* read by tests/ui */
 #if defined(HAVE_LCD_ENABLE)
     lcd_enable(true);
 #elif defined(HAVE_LCD_SLEEP)
@@ -74,6 +76,7 @@ void backlight_hw_on(void)
 
 void backlight_hw_off(void)
 {
+    printf("sim backlight: off\n");  /* read by tests/ui */
     sim_backlight(0);
 #ifdef HAVE_LCD_ENABLE
     lcd_enable(false);
