@@ -198,6 +198,24 @@ void pcm_play_dma_postinit(void)
 {
 }
 
+/* the number of steps of Android's music stream volume (RockboxPCM's
+ * maxstreamvolume, read once): the volume buttons move by whole steps */
+int pcm_android_stream_steps(void)
+{
+    static int steps = 0;    /* kept once known; 0: try again next time */
+    if (steps <= 0)
+    {
+        JNIEnv e = *env_ptr;
+        jfieldID f = RockboxPCM_class
+            ? e->GetFieldID(env_ptr, RockboxPCM_class, "maxstreamvolume", "I") : NULL;
+        if (e->ExceptionCheck(env_ptr))
+            e->ExceptionClear(env_ptr);
+        steps = (f && RockboxPCM_instance)
+            ? e->GetIntField(env_ptr, RockboxPCM_instance, f) : 0;
+    }
+    return steps;
+}
+
 void pcm_set_mixer_volume(int volume)
 {
     (*env_ptr)->CallVoidMethod(env_ptr, RockboxPCM_instance, set_volume_method, volume);

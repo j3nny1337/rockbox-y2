@@ -972,8 +972,24 @@ void adjust_volume(int steps)
 #endif
 }
 
+#if (CONFIG_PLATFORM & PLATFORM_ANDROID)
+#include "../firmware/target/hosted/android/volume-steps.h"
+extern int pcm_android_stream_steps(void);
+#endif
+
 void adjust_volume_ex(int steps, enum volume_adjust_mode mode)
 {
+#if (CONFIG_PLATFORM & PLATFORM_ANDROID)
+    /* one press = one of Android's stream steps, as with the screen off */
+    int n = pcm_android_stream_steps();
+    if (n > 0)
+    {
+        global_status.volume = android_volume_steps(global_status.volume,
+                                                    steps, n);
+        setvol();
+        return;
+    }
+#endif
     switch (mode)
     {
     case VOLUME_ADJUST_PERCEPTUAL:
