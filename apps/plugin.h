@@ -179,7 +179,10 @@ int plugin_open(const char *plugin, const char *parameter);
 /* 274 (rockbox-player, Y2): MEMORYSIZE 8 -> 32. Plugins built for the 8 MB
  * core crash this one (PictureFlow in buflib_alloc), and a reflash leaves the
  * player's unpacked plugins in place: refuse them as incompatible instead. */
-#define PLUGIN_API_VERSION 274
+/* 275 (rockbox-player v1.4, Y2): the FM radio input (INPUT_SRC_CAPS) adds
+ * audio_set_output/input_source in the middle of struct plugin_api; older
+ * plugins are smaller, so the size check alone lets them in, misaligned. */
+#define PLUGIN_API_VERSION 275
 
 /* 239 Marks the removal of ARCHOS HWCODEC and CHARCELL */
 
