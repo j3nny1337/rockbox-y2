@@ -318,6 +318,10 @@ static int pf_mode = PF_MODE_ALBUMS;
 static int pf_filter = PF_FILTER_NONE;
 static char pf_mode_value[MAX_PATH];        /* filter value or starting slide */
 static char pf_chain_param[MAX_PATH + 16];  /* parameter for the next view */
+/* "pf:open:<file>" (Now Playing's View Album): start on that file's album
+ * with its track list open and the file selected */
+static char pf_open_track[MAX_PATH];
+static bool pf_album_not_found;
 
 static inline bool pf_alt_view(void)
 {
@@ -1188,13 +1192,12 @@ static int compare_albums (const void *a_v, const void *b_v)
             }
             break;
         case SORT_BY_YEAR:
+            /* newest first; "year order" only applies to artist + year,
+             * where a discography reads oldest first */
             if (year_a - year_b != 0)
-            {
-                if (pf_cfg.year_sort_order == ASCENDING)
-                    return year_a - year_b;
-                else
-                    return year_b - year_a;
-            }
+                return year_b - year_a;
+            if (artist_a - artist_b == 0)
+                return (int)(album_a - album_b);
             break;
         case SORT_BY_NAME:
             if (album_a - album_b != 0)
@@ -1961,6 +1964,7 @@ static int id3_get_index(struct mp3entry *id3)
 
     }
     rb->splash(HZ/2, "Album Not Found!");
+    pf_album_not_found = true;
     return pf_cfg.last_album;
 }
 
@@ -3560,9 +3564,12 @@ static void return_to_idle_state(void)
 static void set_initial_slide(const char* selected_file)
 {
     if (selected_file)
-        set_current_slide(retrieve_id3(&id3, selected_file) ?
-                            id3_get_index(&id3) :
-                            pf_cfg.last_album);
+    {
+        bool found = retrieve_id3(&id3, selected_file);
+        if (!found)
+            pf_album_not_found = true;
+        set_current_slide(found ? id3_get_index(&id3) : pf_cfg.last_album);
+    }
     else
         set_current_slide(rb->audio_status() ?
                             id3_get_index(rb->audio_current_track()) :
@@ -5601,6 +5608,17 @@ static int run_track_list(void)
             reset_track_list();
     }
 
+    if (!done && pf_open_track[0])
+    {
+        for (int i = 0; i < pf_tracks.count; i++)
+            if (!rb->strcmp(get_track_filename(i), pf_open_track))
+            {
+                pf_tracks.sel = i;
+                break;
+            }
+        pf_open_track[0] = '\0';
+    }
+
     if (!done)
     {
         track_list_setup(&list);
@@ -6038,7 +6056,14 @@ enum plugin_status plugin_start(const void *parameter)
     int ret;
     const char *file = parameter;
     bool file_id3 = (parameter && (((char *) parameter)[0] == '/'));
-    if (parameter && !rb->strncmp(parameter, "pf:", 3))
+    if (parameter && !rb->strncmp(parameter, "pf:open:", 8))
+    {
+        rb->strlcpy(pf_open_track, (const char *)parameter + 8,
+                    sizeof(pf_open_track));
+        file = pf_open_track;
+        file_id3 = true;
+    }
+    else if (parameter && !rb->strncmp(parameter, "pf:", 3))
     {
         parse_browse_param((const char *)parameter + 3);
         file_id3 = false;
@@ -6056,7 +6081,13 @@ enum plugin_status plugin_start(const void *parameter)
         if (pf_alt_view())
             set_browse_initial_slide();
         else
+        {
             set_initial_slide(file_id3 ? file : NULL); /* may call splash */
+            if (pf_open_track[0] && !pf_album_not_found)
+                pf_state = pf_cover_in;  /* flip it over to its tracks */
+            else
+                pf_open_track[0] = '\0';
+        }
 #ifdef USEGSLIB
         grey_show(true);
 #endif

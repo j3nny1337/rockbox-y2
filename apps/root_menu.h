@@ -84,4 +84,13 @@ bool root_menu_is_changed(void* setting, void* defaultval);
 #endif
 
 
+/* the cover flow (home menu, Now Playing's View Album) */
+#if (CONFIG_PLATFORM & PLATFORM_ANDROID)
+/* Y2 V2.5 unpacks plugins to /sdcard/.rockbox/rocks, not the app's data dir
+ * (PLUGIN_DIR); "/.rockbox" maps there, as in V2.5's own PictureFlow shortcut */
+#define PICTUREFLOW_ROCK ROCKBOX_DIR "/rocks/demos/pictureflow.rock"
+#else
+#define PICTUREFLOW_ROCK PLUGIN_DEMOS_DIR "/pictureflow.rock"
+#endif
+
 #endif /* __ROOT_MENU_H__ */

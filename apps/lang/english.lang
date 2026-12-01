@@ -17166,3 +17166,17 @@
     *: "Shutdown Device"
   </voice>
 </phrase>
+<phrase>
+  id: LANG_VIEW_ALBUM
+  desc: WPS context menu: open the playing song's album in PictureFlow
+  user: core
+  <source>
+    *: "View Album"
+  </source>
+  <dest>
+    *: "View Album"
+  </dest>
+  <voice>
+    *: "View Album"
+  </voice>
+</phrase>

@@ -46,6 +46,7 @@
 #include "fileop.h"
 #include "open_plugin.h"
 #include "plugin.h"
+#include "root_menu.h"
 #include "bookmark.h"
 #include "action.h"
 #include "splash.h"
@@ -719,6 +720,29 @@ MENUITEM_FUNCTION(lyrics_view_item, MENU_FUNC_CHECK_RETVAL,
                   ID2P(LANG_TOGGLE_LYRICS_VIEW), lyrics_view_wrapper,
                   NULL, Icon_Wps);
 
+#ifdef HAVE_TAGCACHE
+/* the playing song's album in the cover flow, its track list open with the
+ * song selected; leaving it (or picking a track) comes back to Now Playing */
+static int view_album_wrapper(void)
+{
+    static char param[MAX_PATH + 8];
+    struct mp3entry *id3 = audio_current_track();
+
+    if (get_current_activity() == ACTIVITY_CONTEXTMENU)  /* get rid of parent activity */
+        pop_current_activity_without_refresh();          /* when called from ctxt menu */
+
+    if (!id3 || !id3->path[0])
+        return GO_TO_WPS;
+    snprintf(param, sizeof(param), "pf:open:%s", id3->path);
+    if (plugin_load(PICTUREFLOW_ROCK, param) == PLUGIN_GOTO_PLUGIN)
+        return GO_TO_PLUGIN;
+    return GO_TO_WPS;
+}
+MENUITEM_FUNCTION(view_album_item, MENU_FUNC_CHECK_RETVAL,
+                  ID2P(LANG_VIEW_ALBUM), view_album_wrapper,
+                  NULL, Icon_Audio);
+#endif
+
 MENUITEM_FUNCTION(browse_id3_item, MENU_FUNC_CHECK_RETVAL, ID2P(LANG_MENU_SHOW_ID3_INFO),
                   browse_id3_wrapper, NULL, Icon_NOICON);
 
@@ -1128,6 +1152,9 @@ static int onplaymenu_callback(int action,
 MAKE_ONPLAYMENU( wps_onplay_menu, ID2P(LANG_ONPLAY_MENU_TITLE),
            onplaymenu_callback, Icon_Audio,
            &lyrics_view_item,
+#ifdef HAVE_TAGCACHE
+           &view_album_item,
+#endif
            &wps_playlist_menu, &cat_playlist_menu,
            &sound_settings, &playback_settings,
 #ifdef HAVE_TAGCACHE
