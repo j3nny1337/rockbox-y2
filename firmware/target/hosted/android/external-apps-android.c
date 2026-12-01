@@ -2,6 +2,7 @@
 #include "system.h"
 #include "debug.h"
 #include "external-apps-android.h"
+#include "kernel.h"
 #include <jni.h>
 #include <string.h>
 #include <stdio.h>
@@ -194,10 +195,105 @@ int android_bluetooth_settings_launch(void)
     return result == JNI_TRUE;
 }
 
+/* Write a line to V2.5's runtime log (Y2Marker, on the storage). */
+static void y2_marker(JNIEnv *env, const char *event)
+{
+    jclass marker = (*env)->FindClass(env, "org/rockbox/Y2Marker");
+    if (marker == NULL) {
+        (*env)->ExceptionClear(env);
+        return;
+    }
+    jmethodID write = (*env)->GetStaticMethodID(env, marker, "write",
+                                "(Landroid/content/Context;Ljava/lang/String;)V");
+    if (write != NULL) {
+        jstring text = (*env)->NewStringUTF(env, event);
+        (*env)->CallStaticVoidMethod(env, marker, write,
+                                     RockboxService_instance, text);
+        (*env)->DeleteLocalRef(env, text);
+    }
+    if ((*env)->ExceptionCheck(env))
+        (*env)->ExceptionClear(env);
+    (*env)->DeleteLocalRef(env, marker);
+}
+
+/* startActivity() for pkg/cls from the Rockbox service. Returns 1 if Android
+ * started it; 0 if it threw (not installed: ActivityNotFoundException; not
+ * exported to other apps: SecurityException), which we can see here because
+ * the start isn't deferred. */
+static int start_activity(JNIEnv *env, const char *pkg, const char *cls)
+{
+    int ok = 0;
+    jclass intent_c = (*env)->FindClass(env, "android/content/Intent");
+    jclass name_c = (*env)->FindClass(env, "android/content/ComponentName");
+    jclass ctx_c = (*env)->GetObjectClass(env, RockboxService_instance);
+    if (intent_c && name_c && ctx_c) {
+        jmethodID intent_new = (*env)->GetMethodID(env, intent_c, "<init>", "()V");
+        jmethodID set_component = (*env)->GetMethodID(env, intent_c, "setComponent",
+                "(Landroid/content/ComponentName;)Landroid/content/Intent;");
+        jmethodID add_flags = (*env)->GetMethodID(env, intent_c, "addFlags",
+                "(I)Landroid/content/Intent;");
+        jmethodID name_new = (*env)->GetMethodID(env, name_c, "<init>",
+                "(Ljava/lang/String;Ljava/lang/String;)V");
+        jmethodID start = (*env)->GetMethodID(env, ctx_c, "startActivity",
+                "(Landroid/content/Intent;)V");
+        if (intent_new && set_component && add_flags && name_new && start) {
+            jstring jpkg = (*env)->NewStringUTF(env, pkg);
+            jstring jcls = (*env)->NewStringUTF(env, cls);
+            jobject name = (*env)->NewObject(env, name_c, name_new, jpkg, jcls);
+            jobject intent = (*env)->NewObject(env, intent_c, intent_new);
+            if (name && intent) {
+                jobject r = (*env)->CallObjectMethod(env, intent, set_component, name);
+                if (r) (*env)->DeleteLocalRef(env, r);
+                /* FLAG_ACTIVITY_NEW_TASK: started from a service */
+                r = (*env)->CallObjectMethod(env, intent, add_flags, 0x10000000);
+                if (r) (*env)->DeleteLocalRef(env, r);
+                if (!(*env)->ExceptionCheck(env)) {
+                    (*env)->CallVoidMethod(env, RockboxService_instance, start, intent);
+                    ok = !(*env)->ExceptionCheck(env);
+                }
+            }
+            if (intent) (*env)->DeleteLocalRef(env, intent);
+            if (name) (*env)->DeleteLocalRef(env, name);
+            (*env)->DeleteLocalRef(env, jcls);
+            (*env)->DeleteLocalRef(env, jpkg);
+        }
+    }
+    if ((*env)->ExceptionCheck(env))
+        (*env)->ExceptionClear(env);
+    if (ctx_c) (*env)->DeleteLocalRef(env, ctx_c);
+    if (name_c) (*env)->DeleteLocalRef(env, name_c);
+    if (intent_c) (*env)->DeleteLocalRef(env, intent_c);
+    return ok;
+}
+
+/* The FM radio. V2.5's Java launcher tries the stock Innioasis FM screen
+ * first (com.innioasis.y2/com.innioasis.y1.fm.FMMainActivity). It exists, so
+ * it is chosen, but it isn't exported (the stock app runs as the system user)
+ * and its deferred startActivity() fails with a SecurityException that only
+ * reaches the log: selecting FM radio did nothing. Start MediaTek's FM app
+ * (in /system/app, MAIN/LAUNCHER, so anyone may) directly; the Java launcher
+ * stays as the fallback. */
 int android_fm_radio_launch(void)
 {
     if (env_ptr == NULL || RockboxService_instance == NULL) {
         return 0;
+    }
+
+    static const char *const fm_apps[][2] = {
+        { "com.mediatek.FMRadio", "com.mediatek.FMRadio.FMRadioActivity" },
+        { "com.android.fmradio",  "com.android.fmradio.FmMainActivity" },
+    };
+    /* the Centre click that chose this is already released (the Y2 sends
+     * it on release); give Rockbox's own key-up a moment before switching */
+    sleep(HZ / 4);
+    for (unsigned i = 0; i < sizeof(fm_apps) / sizeof(fm_apps[0]); i++) {
+        char line[160];
+        int ok = start_activity(env_ptr, fm_apps[i][0], fm_apps[i][1]);
+        snprintf(line, sizeof(line), "FMRadio:native start %s/%s %s",
+                 fm_apps[i][0], fm_apps[i][1], ok ? "started" : "failed");
+        y2_marker(env_ptr, line);
+        if (ok)
+            return 1;
     }
 
     if (android_launch_fm_radio_method == NULL) {
