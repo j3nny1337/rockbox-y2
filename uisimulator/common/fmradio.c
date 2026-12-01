@@ -52,8 +52,10 @@ int tuner_set(int setting, int value)
             break;
 
         case RADIO_SCAN_FREQUENCY:
+            /* a seek stops at the one station (99.5 MHz), as a real tuner
+             * stops where there is signal */
             frequency = value;
-            break;
+            return frequency == 99500000;
 
         case RADIO_MUTE:
             break;

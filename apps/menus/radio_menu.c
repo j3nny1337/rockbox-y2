@@ -31,6 +31,15 @@
 #include "sound_menu.h" /* recording_menu()   */
 #include "talk.h"
 
+#if CONFIG_KEYPAD == ANDROID_PAD
+/* the Y2 (apps/radio/radio.c): Centre adds a favourite without asking for a
+ * name and the wheel always tunes, so no "Add Preset" or "Mode"; loading
+ * and saving named preset lists needs the on-screen keyboard, so not here */
+#define FM_PRESET_ADD
+#define FM_MODE
+#define FM_NO_PRESET_FILES
+#endif
+
 #ifdef HAVE_RECORDING
 #include "recording.h"  /* recording_screen() */
 
@@ -78,10 +87,12 @@ MENUITEM_FUNCTION(radio_addpreset_item, 0, ID2P(LANG_FM_ADD_PRESET),
                   handle_radio_add_preset, NULL, Icon_NOICON);
 #endif
 
+#ifndef FM_NO_PRESET_FILES
 MENUITEM_FUNCTION(presetload_item, 0, ID2P(LANG_FM_PRESET_LOAD),
                   preset_list_load, NULL, Icon_NOICON);
 MENUITEM_FUNCTION(presetsave_item, 0, ID2P(LANG_FM_PRESET_SAVE),
                   preset_list_save, NULL, Icon_NOICON);
+#endif
 MENUITEM_FUNCTION(presetclear_item, 0, ID2P(LANG_FM_PRESET_CLEAR),
                   preset_list_clear, NULL, Icon_NOICON);
 
@@ -140,7 +151,10 @@ MAKE_MENU(radio_settings_menu, ID2P(LANG_FM_MENU), NULL,
 #ifndef FM_PRESET_ADD
             &radio_addpreset_item,
 #endif
-            &presetload_item, &presetsave_item, &presetclear_item,
+#ifndef FM_NO_PRESET_FILES
+            &presetload_item, &presetsave_item,
+#endif
+            &presetclear_item,
             &force_mono,
 #ifndef FM_MODE
             &radio_mode_item,

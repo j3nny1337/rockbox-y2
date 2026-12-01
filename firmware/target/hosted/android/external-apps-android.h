@@ -35,6 +35,9 @@ int android_bluetooth_settings_launch(void);
  */
 int android_fm_radio_launch(void);
 
+/* a line in V2.5's runtime log (y2_rockbox_v99_runtime_completion_marker.txt) */
+void android_marker(const char *event);
+
 /** Tell the boot presenter that the complete Rockbox title is posted. */
 void android_rockbox_title_ready(void);
 

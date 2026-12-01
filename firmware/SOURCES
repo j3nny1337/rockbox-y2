@@ -2022,6 +2022,9 @@ target/hosted/android/telephony-android.c
 target/hosted/android/brightness-android.c
 target/hosted/android/external-apps-android.c
 target/hosted/android/shutdown-android.c
+#if CONFIG_TUNER
+target/hosted/android/radio-android.c
+#endif
 #ifdef APPLICATION
 target/hosted/android/app/button-application.c
 #endif

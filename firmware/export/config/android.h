@@ -77,6 +77,11 @@
 #define HAVE_MULTIMEDIA_KEYS
 #define CONFIG_KEYPAD ANDROID_PAD
 
+/* FM radio: the MediaTek receiver through /dev/fm (radio-android.c) */
+#define CONFIG_TUNER MT6627
+/* its audio is an input source: switching to it starts the radio (audio_path.c) */
+#define INPUT_SRC_CAPS SRC_CAP_FMRADIO
+
 /* define this if the target has volume keys which can be used in the lists */
 #define HAVE_VOLUME_IN_LIST
 

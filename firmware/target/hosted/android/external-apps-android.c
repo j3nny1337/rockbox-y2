@@ -1,3 +1,4 @@
+#define _SYSTEM_WITH_JNI /* for getJavaEnvironment */
 #include "config.h"
 #include "system.h"
 #include "debug.h"
@@ -196,6 +197,12 @@ int android_bluetooth_settings_launch(void)
 }
 
 /* Write a line to V2.5's runtime log (Y2Marker, on the storage). */
+static void y2_marker(JNIEnv *env, const char *event);
+void android_marker(const char *event)
+{
+    if (RockboxService_instance != NULL)
+        y2_marker(getJavaEnvironment(), event);
+}
 static void y2_marker(JNIEnv *env, const char *event)
 {
     jclass marker = (*env)->FindClass(env, "org/rockbox/Y2Marker");

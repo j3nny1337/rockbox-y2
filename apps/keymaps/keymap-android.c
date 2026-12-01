@@ -188,8 +188,34 @@ static const struct button_mapping button_context_pitchscreen[]  = {
 }; /* button_context_pitchcreen */
 
 
+/* Y2 radio (apps/radio/radio.c, ANDROID_PAD): the wheel tunes (down =
+ * higher), Prev/Next go to the previous/next favourite and held they seek
+ * to the next station, Centre makes the station a favourite or not
+ * (ACTION_FM_FREEZE is the favourite action there), held Centre opens the
+ * radio menu, Back leaves with the radio playing, held Back opens the
+ * favourites list. Play/Pause reaches radio.c as a multimedia button. */
 static const struct button_mapping button_context_radio[]  = {
-    LAST_ITEM_IN_LIST__NEXTLIST(CONTEXT_SETTINGS)
+    { ACTION_STD_NEXT,         BUTTON_DPAD_DOWN|BUTTON_REL,       BUTTON_NONE },
+    { ACTION_STD_NEXT,         BUTTON_DPAD_DOWN|BUTTON_REPEAT,    BUTTON_NONE },
+    { ACTION_STD_PREV,         BUTTON_DPAD_UP|BUTTON_REL,         BUTTON_NONE },
+    { ACTION_STD_PREV,         BUTTON_DPAD_UP|BUTTON_REPEAT,      BUTTON_NONE },
+    { ACTION_STD_NEXTREPEAT,   BUTTON_MEDIA_NEXT|BUTTON_REPEAT,   BUTTON_NONE },
+    { ACTION_STD_PREVREPEAT,   BUTTON_MEDIA_PREV|BUTTON_REPEAT,   BUTTON_NONE },
+    { ACTION_NONE,             BUTTON_MEDIA_NEXT,                 BUTTON_MEDIA_NEXT|BUTTON_REPEAT },
+    { ACTION_NONE,             BUTTON_MEDIA_PREV,                 BUTTON_MEDIA_PREV|BUTTON_REPEAT },
+    { ACTION_FM_NEXT_PRESET,   BUTTON_MEDIA_NEXT,                 BUTTON_NONE },
+    { ACTION_FM_PREV_PRESET,   BUTTON_MEDIA_PREV,                 BUTTON_NONE },
+    { ACTION_FM_FREEZE,        BUTTON_DPAD_CENTER|BUTTON_REL,     BUTTON_DPAD_CENTER },
+    { ACTION_FM_MENU,          BUTTON_DPAD_CENTER|BUTTON_REPEAT,  BUTTON_NONE },
+    { ACTION_FM_EXIT,          BUTTON_BACK|BUTTON_REL,            BUTTON_BACK },
+    { ACTION_FM_PRESET,        BUTTON_BACK|BUTTON_REPEAT,         BUTTON_BACK },
+    { ACTION_FM_EXIT,          BUTTON_MENU|BUTTON_REL,            BUTTON_MENU },
+    { ACTION_FM_MENU,          BUTTON_MENU|BUTTON_REPEAT,         BUTTON_MENU },
+    { ACTION_SETTINGS_INC,     BUTTON_VOL_UP,                     BUTTON_NONE },
+    { ACTION_SETTINGS_INCREPEAT, BUTTON_VOL_UP|BUTTON_REPEAT,     BUTTON_NONE },
+    { ACTION_SETTINGS_DEC,     BUTTON_VOL_DOWN,                   BUTTON_NONE },
+    { ACTION_SETTINGS_DECREPEAT, BUTTON_VOL_DOWN|BUTTON_REPEAT,   BUTTON_NONE },
+    LAST_ITEM_IN_LIST__NEXTLIST(CONTEXT_STD)
 }; /* button_context_radio */
 
 const struct button_mapping* target_get_context_mapping(int context)

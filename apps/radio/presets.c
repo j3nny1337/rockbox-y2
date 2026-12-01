@@ -315,6 +315,66 @@ int handle_radio_add_preset(void)
     return false;
 }
 
+#if CONFIG_KEYPAD == ANDROID_PAD
+/* With no preset file in use, use (and load) fmpresets/favourites.fmr, so
+ * favourites and an auto-scan are saved there without asking for a name */
+void presets_use_favourites(void)
+{
+    if (filepreset[0] != '\0')
+        return;
+    char path[MAX_PATH];
+    snprintf(path, sizeof(path), "%s/favourites.fmr", FMPRESET_PATH);
+    if (file_exists(path))
+        radio_load_presets(path);
+    if (filepreset[0] == '\0')
+        strmemccpy(filepreset, path, sizeof(filepreset));
+}
+
+/* One press of Centre on the radio screen: make the station a favourite
+ * (unnamed: shown by its frequency until renamed in the presets list), or
+ * stop it being one. Favourites stay in frequency order, so Prev/Next go
+ * up and down the dial, and are saved at once, to fmpresets/favourites.fmr
+ * unless another preset file is loaded (no keyboard prompt for a name).
+ * Returns 1 if added, 0 if removed, -1 if the list is full. */
+int presets_toggle_favourite(int freq)
+{
+    int i = preset_find(freq);
+
+    if (i >= 0)
+    {
+        memmove(&presets[i], &presets[i + 1],
+                (num_presets - i - 1) * sizeof(presets[0]));
+        num_presets--;
+    }
+    else if (num_presets >= MAX_PRESETS)
+    {
+        return -1;
+    }
+    else
+    {
+        int at = 0;
+        while (at < num_presets && presets[at].frequency < freq)
+            at++;
+        memmove(&presets[at + 1], &presets[at],
+                (num_presets - at) * sizeof(presets[0]));
+        presets[at].frequency = freq;
+        presets[at].name[0] = '\0';
+        num_presets++;
+    }
+
+    if (filepreset[0] == '\0')
+    {
+        mkdir(FMPRESET_PATH);
+        snprintf(filepreset, sizeof(filepreset), "%s/favourites.fmr",
+                 FMPRESET_PATH);
+    }
+    presets_loaded = num_presets > 0;
+    radio_save_presets();
+    curr_preset = preset_find(freq);
+    return i < 0;
+}
+#endif
+
 /* needed to know which preset we are edit/delete-ing */
 static int selected_preset = -1;
 static int radio_edit_preset(void)

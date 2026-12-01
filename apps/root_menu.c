@@ -589,12 +589,19 @@ static struct menu_table menu_table[] = {
 #ifdef HAVE_RECORDING
     { "recording", &rec },
 #endif
-#if CONFIG_TUNER
+#if CONFIG_TUNER && CONFIG_KEYPAD != ANDROID_PAD
     { "radio", &fm },
 #endif
     { "playlists", &playlists },
+#if CONFIG_TUNER && CONFIG_KEYPAD == ANDROID_PAD
+    /* the Y2: Rockbox's own FM radio where V2.5 opened MediaTek's FM app
+     * (still in System > FM Radio App) */
+    { "radio", &fm },
+#endif
 #if (CONFIG_PLATFORM & PLATFORM_ANDROID)
+#if !CONFIG_TUNER
     { "fm_radio_app", &fm_radio_app_item },
+#endif
     { "external_apps", &external_apps_item },
 #endif
 #if !(CONFIG_PLATFORM & PLATFORM_ANDROID)

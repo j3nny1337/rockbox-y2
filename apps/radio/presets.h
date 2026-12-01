@@ -21,6 +21,8 @@
  
 int  handle_radio_presets(void);
 int  handle_radio_add_preset(void);
+int  presets_toggle_favourite(int freq);
+void presets_use_favourites(void);
 
 int  presets_scan(void *viewports);
 bool presets_have_changed(void);

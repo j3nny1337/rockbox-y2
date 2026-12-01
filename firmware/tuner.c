@@ -98,6 +98,12 @@ void tuner_init(void)
                         stfm1000_get,
                         stfm1000_init())
     #endif
+    #if (CONFIG_TUNER & MT6627)
+        TUNER_TYPE_CASE(MT6627,
+                        mt6627_set,
+                        mt6627_get,
+                        mt6627_init())
+    #endif
     }
 }
 

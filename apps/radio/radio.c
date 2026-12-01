@@ -121,6 +121,20 @@
 #define FM_PREV_PRESET
 #define FM_NEXT_PRESET
 
+#elif (CONFIG_KEYPAD == ANDROID_PAD)
+/* Innioasis Y2 (keymap-android.c): the wheel always tunes, Prev/Next go
+ * through the favourites (held: seek), Centre makes the station a favourite
+ * or not, held Centre is this menu, Play/Pause mutes, Back leaves (the radio
+ * keeps playing). No scan/preset mode switch: favourites are on Prev/Next. */
+#define FM_MENU
+#define FM_PRESET
+#define FM_EXIT
+#define FM_PLAY
+#define FM_PREV_PRESET
+#define FM_NEXT_PRESET
+#define FM_FAVOURITE
+#define ACTION_FM_FAVOURITE ACTION_FM_FREEZE  /* no new action code: plugin ABI */
+
 #endif
 
 static int curr_freq; /* current frequency in Hz */
@@ -321,7 +335,11 @@ static int step_freq(int freq, int direction)
 /* Step to the next or previous station */
 void next_station(int direction)
 {
+#ifndef FM_FAVOURITE  /* there the wheel always tunes */
     if (direction != 0 && radio_mode != RADIO_SCAN_MODE)
+#else
+    if (false)
+#endif
     {
         preset_next(direction);
         return;
@@ -396,12 +414,28 @@ void radio_screen(void)
                            (radio_status == FMRADIO_PAUSED) ?
                                SRCF_FMRADIO_PAUSED : SRCF_FMRADIO_PLAYING);
 
+#ifndef FM_FAVOURITE  /* there presets are favourites picked by hand */
     if(radio_preset_count() < 1 && yesno_pop(ID2P(LANG_FM_FIRST_AUTOSCAN)))
         presets_scan(NULL);
+#endif
 
     preset_set_current(preset_find(curr_freq));
+#ifndef FM_FAVOURITE
     if(radio_current_preset() != -1)
          radio_mode = RADIO_PRESET_MODE;
+#endif
+
+#ifdef FM_FAVOURITE
+    /* favourites are saved there; the presets list browses it */
+    if (!dir_exists(FMPRESET_PATH))
+        mkdir(FMPRESET_PATH);
+    presets_use_favourites();
+#endif
+#if defined(FM_FAVOURITE) && defined(HAVE_HEADPHONE_DETECTION)
+    /* the headphone cable is the aerial */
+    if (!headphones_inserted())
+        splash(2*HZ, "Plug in headphones: their cable is the aerial");
+#endif
 
     /* Load/update the skin at last, when fully initialzed, so that it can
      * display the right content from the beginning */
@@ -418,6 +452,8 @@ void radio_screen(void)
         {
             curr_freq = step_freq(curr_freq, search_dir);
             update_type = SKIN_REFRESH_ALL;
+            /* don't keep showing the favourite the seek started from */
+            preset_set_current(preset_find(curr_freq));
 
             if(tuner_set(RADIO_SCAN_FREQUENCY, curr_freq))
             {
@@ -531,18 +567,20 @@ void radio_screen(void)
 
             case ACTION_SETTINGS_INC:
             case ACTION_SETTINGS_INCREPEAT:
-                global_status.volume += sound_steps(SOUND_VOLUME);
-                setvol();
+                adjust_volume(1);   /* the Y2: a whole Android volume step */
                 update_type = SKIN_REFRESH_NON_STATIC;
                 break;
 
             case ACTION_SETTINGS_DEC:
             case ACTION_SETTINGS_DECREPEAT:
-                global_status.volume -= sound_steps(SOUND_VOLUME);
-                setvol();
+                adjust_volume(-1);
                 update_type = SKIN_REFRESH_NON_STATIC;
                 break;
 
+#ifdef FM_FAVOURITE
+            /* Play/Pause pauses the radio, not the music behind it */
+            case BUTTON_MULTIMEDIA_PLAYPAUSE:
+#endif
             case ACTION_FM_PLAY:
                 if (radio_status == FMRADIO_PLAYING)
                     radio_pause();
@@ -617,6 +655,19 @@ void radio_screen(void)
                 talk = true;
                 break;
 #endif /* FM_MODE */
+
+#ifdef FM_FAVOURITE
+            case ACTION_FM_FAVOURITE:
+                end_search();
+                switch (presets_toggle_favourite(curr_freq))
+                {
+                    case 1:  splash(HZ, "Added to favourites"); break;
+                    case 0:  splash(HZ, "Removed from favourites"); break;
+                    default: splash(HZ, ID2P(LANG_FM_NO_FREE_PRESETS)); break;
+                }
+                update_type = SKIN_REFRESH_ALL;
+                break;
+#endif
 
 #ifdef FM_NEXT_PRESET
             case ACTION_FM_NEXT_PRESET:

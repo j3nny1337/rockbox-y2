@@ -146,6 +146,11 @@ extern int (*tuner_get)(int setting);
 #include "stfm1000.h"
 #endif
 
+/* MediaTek MT6627 (Android /dev/fm) */
+#if (CONFIG_TUNER & MT6627)
+#include "mt6627.h"
+#endif
+
 #if defined(SIMULATOR)
 #undef tuner_set
 int tuner_set(int setting, int value);
