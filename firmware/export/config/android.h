@@ -92,6 +92,11 @@
 
 #define HAVE_HEADPHONE_DETECTION
 
+/* the Y2's microphone, for plugins (the guitar tuner): firmware/export/
+ * app_mic.h. Android's AudioRecord through the org.rockbox.y2mic helper app;
+ * the simulator reads a raw file instead */
+#define HAVE_APP_MIC
+
 #define CONFIG_BATTERY_MEASURE PERCENTAGE_MEASURE
 
 #define NO_LOW_BATTERY_SHUTDOWN

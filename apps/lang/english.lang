@@ -17180,3 +17180,31 @@
     *: "View Album"
   </voice>
 </phrase>
+<phrase>
+  id: LANG_TUNER
+  desc: home menu (Y2): the guitar tuner
+  user: core
+  <source>
+    *: "Tuner"
+  </source>
+  <dest>
+    *: "Tuner"
+  </dest>
+  <voice>
+    *: "Tuner"
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_RECORDER
+  desc: home menu (Y2): the recorder
+  user: core
+  <source>
+    *: "Recorder"
+  </source>
+  <dest>
+    *: "Recorder"
+  </dest>
+  <voice>
+    *: "Recorder"
+  </voice>
+</phrase>

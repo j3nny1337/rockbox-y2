@@ -87,6 +87,25 @@
 #endif
 #include "logf.h"
 
+/* Track changes and stalls in the Y2's log (y2_rockbox_v99_runtime_
+   completion_marker.txt on the card): a next track that isn't ready at a
+   handover is otherwise invisible on the device */
+#if (CONFIG_PLATFORM & PLATFORM_ANDROID)
+#include <stdarg.h>
+void android_marker(const char *event);
+static void pb_log(const char *fmt, ...)
+{
+    char buf[MAX_PATH + 96];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(buf, sizeof buf, fmt, ap);
+    va_end(ap);
+    android_marker(buf);
+}
+#else
+#define pb_log(...) do { } while (0)
+#endif
+
 /* Macros to enable logf for queues
    logging on SYS_TIMEOUT can be disabled */
 #ifdef SIMULATOR
@@ -1410,6 +1429,8 @@ static void audio_playlist_track_change(void)
 
     if (id3)
     {
+        pb_log("Playback: track change auto=%d %s",
+               (track_event_flags & TEF_AUTO_SKIP) ? 1 : 0, id3->path);
         send_track_event(PLAYBACK_EVENT_TRACK_CHANGE,
                          track_event_flags, id3);
     }
@@ -2828,6 +2849,8 @@ static bool audio_can_change_track(int *trackstat, int *id3_hid)
     *id3_hid = info.id3_hid;
     if (!have_track || info.audio_hid < 0)
     {
+        pb_log("Playback: next track not ready have=%d audio_hid=%d filling=%d",
+               have_track, info.audio_hid, (int)filling);
         bool end_of_playlist = false;
 
         if (have_track)

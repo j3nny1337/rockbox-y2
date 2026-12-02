@@ -36,6 +36,12 @@ static bool mono = false;
 
 static bool powered = false;
 
+/* the simulator's stations, and their signal in dBm (as the Y2's chip
+ * reports it); anything else reads as noise */
+static bool station(int f) { return f == 89100000 || f == 99500000; }
+#define SIM_RSSI_STATION  (-50)
+#define SIM_RSSI_NOISE    (-95)
+
 void tuner_init(void)
 {
 }
@@ -55,7 +61,7 @@ int tuner_set(int setting, int value)
             /* a seek stops at the one station (99.5 MHz), as a real tuner
              * stops where there is signal */
             frequency = value;
-            return frequency == 99500000;
+            return station(frequency);
 
         case RADIO_MUTE:
             break;
@@ -74,9 +80,6 @@ int tuner_set(int setting, int value)
 int tuner_get(int setting)
 {
     int val = 0;
-#ifdef HAVE_RADIO_RSSI
-    static int rssi = 0, rssidiff = 2;
-#endif
     
     switch(setting)
     {
@@ -85,35 +88,22 @@ int tuner_get(int setting)
             break;
 
         case RADIO_TUNED:
-            if(frequency == 99500000)
-                val = 1;
+            val = station(frequency);
             break;
 
         case RADIO_STEREO:
-            if(frequency == 99500000)
-                val = mono?0:1;
+            val = station(frequency) && !mono;
             break;
             
 #ifdef HAVE_RADIO_RSSI
         case RADIO_RSSI_MIN:
-            val = 5;
+            val = -110;
             break;
         case RADIO_RSSI_MAX:
-            val = 75;
+            val = -40;
             break;
         case RADIO_RSSI:
-            rssi += rssidiff;
-            if (rssi >= 75)
-            {
-                rssi = 75;
-                rssidiff = -2;
-            }
-            else if (rssi < 5)
-            {
-                rssi = 5;
-                rssidiff = 2;
-            }
-            val = rssi;
+            val = station(frequency) ? SIM_RSSI_STATION : SIM_RSSI_NOISE;
             break;
 #endif
 

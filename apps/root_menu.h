@@ -73,6 +73,10 @@ enum {
     GO_TO_PF_ALBUMS,
     GO_TO_PF_ARTISTS,
     GO_TO_PF_GENRES,
+#ifdef HAVE_APP_MIC
+    GO_TO_TUNER,            /* the guitar tuner plugin (Y2) */
+    GO_TO_RECORDER,         /* the recorder plugin (Y2) */
+#endif
 };
 #ifndef PLUGIN
 extern struct menu_item_ex root_menu_;
@@ -89,8 +93,12 @@ bool root_menu_is_changed(void* setting, void* defaultval);
 /* Y2 V2.5 unpacks plugins to /sdcard/.rockbox/rocks, not the app's data dir
  * (PLUGIN_DIR); "/.rockbox" maps there, as in V2.5's own PictureFlow shortcut */
 #define PICTUREFLOW_ROCK ROCKBOX_DIR "/rocks/demos/pictureflow.rock"
+#define TUNER_ROCK ROCKBOX_DIR "/rocks/apps/tuner.rock"
+#define RECORDER_ROCK ROCKBOX_DIR "/rocks/apps/recorder.rock"
 #else
 #define PICTUREFLOW_ROCK PLUGIN_DEMOS_DIR "/pictureflow.rock"
+#define TUNER_ROCK PLUGIN_APPS_DIR "/tuner.rock"
+#define RECORDER_ROCK PLUGIN_APPS_DIR "/recorder.rock"
 #endif
 
 #endif /* __ROOT_MENU_H__ */

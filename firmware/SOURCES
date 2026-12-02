@@ -2025,6 +2025,9 @@ target/hosted/android/shutdown-android.c
 #if CONFIG_TUNER
 target/hosted/android/radio-android.c
 #endif
+#ifdef HAVE_APP_MIC
+target/hosted/android/mic-android.c
+#endif
 #ifdef APPLICATION
 target/hosted/android/app/button-application.c
 #endif

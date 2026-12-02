@@ -845,6 +845,13 @@ static const struct plugin_api rockbox_api = {
     add_playbacklog,
     &device_battery_tables,
     yesno_pop_confirm,
+#ifdef HAVE_APP_MIC
+    app_mic_open,
+    app_mic_read,
+    app_mic_close,
+    app_mic_input,
+    app_storage_free_kb,
+#endif
 };
 
 static int plugin_buffer_handle;

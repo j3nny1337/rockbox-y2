@@ -28,8 +28,11 @@
 #include "debug.h"
 #include "pcm.h"
 #include "pcm-internal.h"
+#include "audio.h"
 
 extern JNIEnv *env_ptr;
+extern jobject RockboxService_instance;
+void android_marker(const char *event);
 
 /* infos about our pcm chunks */
 static const void *pcm_data_start;
@@ -149,15 +152,113 @@ void pcm_dma_apply_settings(void)
 {
 }
 
+/*
+ * Keep the CPU awake while playing (Innioasis Y2).
+ *
+ * Rockbox holds no wake lock of its own: with the screen off, only Android's
+ * audio output (AudioFlinger) keeps the CPU running, and it lets go about 3 s
+ * after the AudioTrack stops. Rockbox stops the AudioTrack whenever its PCM
+ * buffer runs dry - e.g. at a track change while the next track is still
+ * loading - and then the device could suspend with Rockbox frozen mid
+ * handover: next title, no art, no sound until a skip.
+ *
+ * So: a partial wake lock, held while the PCM plays and for a minute after
+ * it stops (a stop is also how Rockbox pauses, so a pause lets the device
+ * sleep after that minute). Made through JNI: the stock Rockbox.apk, which
+ * already has android.permission.WAKE_LOCK, is shipped unchanged.
+ */
+#define PCM_WAKE_HOLD_MS 60000
+static jobject   wake_lock;          /* global ref, or NULL */
+static jmethodID wake_acquire, wake_acquire_timeout;
+static bool      wake_lock_failed;
+
+static void pcm_wake_lock(JNIEnv *env, bool playing)
+{
+    if (!env || wake_lock_failed)
+        return;
+    if (!wake_lock)
+    {
+        if (!RockboxService_instance)
+            return;     /* try again next time */
+        jclass ctx = (*env)->GetObjectClass(env, RockboxService_instance);
+        jmethodID getsvc = (*env)->GetMethodID(env, ctx, "getSystemService",
+                                    "(Ljava/lang/String;)Ljava/lang/Object;");
+        jstring name = (*env)->NewStringUTF(env, "power");
+        jobject pm = (*env)->CallObjectMethod(env, RockboxService_instance,
+                                              getsvc, name);
+        jclass pmc = pm ? (*env)->GetObjectClass(env, pm) : NULL;
+        jmethodID newlock = pmc ? (*env)->GetMethodID(env, pmc, "newWakeLock",
+                    "(ILjava/lang/String;)Landroid/os/PowerManager$WakeLock;") : NULL;
+        jstring tag = (*env)->NewStringUTF(env, "Rockbox playback");
+        jobject wl = newlock ? (*env)->CallObjectMethod(env, pm, newlock,
+                                                        1 /* PARTIAL */, tag) : NULL;
+        if (wl && !(*env)->ExceptionCheck(env))
+        {
+            jclass wlc = (*env)->GetObjectClass(env, wl);
+            jmethodID refc = (*env)->GetMethodID(env, wlc, "setReferenceCounted", "(Z)V");
+            wake_acquire = (*env)->GetMethodID(env, wlc, "acquire", "()V");
+            wake_acquire_timeout = (*env)->GetMethodID(env, wlc, "acquire", "(J)V");
+            if (refc && wake_acquire && wake_acquire_timeout)
+            {
+                (*env)->CallVoidMethod(env, wl, refc, JNI_FALSE);
+                wake_lock = (*env)->NewGlobalRef(env, wl);
+            }
+            (*env)->DeleteLocalRef(env, wlc);
+        }
+        if ((*env)->ExceptionCheck(env))
+            (*env)->ExceptionClear(env);
+        if (wl)  (*env)->DeleteLocalRef(env, wl);
+        if (pmc) (*env)->DeleteLocalRef(env, pmc);
+        if (pm)  (*env)->DeleteLocalRef(env, pm);
+        (*env)->DeleteLocalRef(env, tag);
+        (*env)->DeleteLocalRef(env, name);
+        (*env)->DeleteLocalRef(env, ctx);
+        if (!wake_lock)
+        {
+            wake_lock_failed = true;
+            android_marker("PcmWakeLock: could not create the wake lock");
+            return;
+        }
+    }
+    /* not reference counted: acquire() cancels a pending timed release and
+       acquire(ms) turns a held lock into one that ends after ms */
+    if (playing)
+        (*env)->CallVoidMethod(env, wake_lock, wake_acquire);
+    else
+        (*env)->CallVoidMethod(env, wake_lock, wake_acquire_timeout,
+                               (jlong)PCM_WAKE_HOLD_MS);
+    if ((*env)->ExceptionCheck(env))
+    {
+        (*env)->ExceptionClear(env);
+        wake_lock_failed = true;
+        android_marker("PcmWakeLock: acquire failed");
+    }
+}
+
+/* PCM start/stop in the Y2's log. A stop while the audio status says
+   "playing, not paused" means the PCM buffer ran dry. */
+static void pcm_log(bool started)
+{
+    char buf[80];
+    int st = audio_status();
+    bool playing = (st & AUDIO_STATUS_PLAY) && !(st & AUDIO_STATUS_PAUSE);
+    snprintf(buf, sizeof buf, "Playback: pcm %s status=%d%s",
+             started ? "start" : "stop", st,
+             !started && playing ? " (ran dry)" : "");
+    android_marker(buf);
+}
+
 void pcm_play_dma_start(const void *addr, size_t size)
 {
     pcm_data_start = addr;
     pcm_data_size = size;
 
+    pcm_wake_lock(env_ptr, true);
     (*env_ptr)->CallVoidMethod(env_ptr,
                                RockboxPCM_instance,
                                play_pause_method,
                                0);
+    pcm_log(true);
 }
 
 void pcm_play_dma_stop(void)
@@ -169,6 +270,8 @@ void pcm_play_dma_stop(void)
     (*env)->CallVoidMethod(env,
                            RockboxPCM_instance,
                            stop_method);
+    pcm_wake_lock(env, false);
+    pcm_log(false);
 }
 
 void pcm_play_dma_init(void)

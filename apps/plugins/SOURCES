@@ -65,6 +65,11 @@ pitch_detector.c
 pitch_screen.c
 #endif
 
+#ifdef HAVE_APP_MIC
+tuner.c
+recorder.c
+#endif
+
 mp3_encoder.c
 wav2wv.c
 

@@ -140,6 +140,9 @@ int plugin_open(const char *plugin, const char *parameter);
 #include "yesno.h"
 
 #include "filetypes.h"
+#ifdef HAVE_APP_MIC
+#include "app_mic.h"
+#endif
 
 #ifdef USB_ENABLE_HID
 #include "usbstack/usb_hid_usage_tables.h"
@@ -182,7 +185,9 @@ int plugin_open(const char *plugin, const char *parameter);
 /* 275 (rockbox-player v1.4, Y2): the FM radio input (INPUT_SRC_CAPS) adds
  * audio_set_output/input_source in the middle of struct plugin_api; older
  * plugins are smaller, so the size check alone lets them in, misaligned. */
-#define PLUGIN_API_VERSION 275
+/* 276 (rockbox-player, Y2): the microphone for plugins (HAVE_APP_MIC: the
+ * guitar tuner, the recorder) at the end of struct plugin_api. */
+#define PLUGIN_API_VERSION 276
 
 /* 239 Marks the removal of ARCHOS HWCODEC and CHARCELL */
 
@@ -1000,6 +1005,13 @@ struct plugin_api {
     void (*add_playbacklog)(struct mp3entry *id3);
     struct battery_tables_t *device_battery_tables;
     bool (*yesno_pop_confirm)(const char* text);
+#ifdef HAVE_APP_MIC
+    int (*app_mic_open)(int rate);
+    int (*app_mic_read)(int handle, int16_t *buf, int count, int timeout_ms);
+    void (*app_mic_close)(int handle);
+    int (*app_mic_input)(void);
+    long (*app_storage_free_kb)(const char *path);
+#endif
 };
 
 /* plugin header */

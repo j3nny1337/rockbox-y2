@@ -55,6 +55,7 @@ extern jobject RockboxService_instance;
 #define FM_IOCTL_GETRSSI      FM_IOC(7)   /* int32 out: dBm */
 #define FM_IOCTL_GETCHIPID    FM_IOC(10)  /* 16-bit out */
 #define FM_IOCTL_GETMONOSTEREO FM_IOC(13) /* 16-bit out */
+#define FM_IOCTL_IS_FM_POWERED_UP FM_IOC(24) /* 32-bit out: 1 on */
 #define FM_IOCTL_ANA_SWITCH   FM_IOC(30)  /* int32: antenna */
 #define FM_IOCTL_SETMONOSTEREO FM_IOC(37) /* int32 */
 
@@ -69,17 +70,21 @@ struct fm_tune_parm {
 #define FM_BAND_UE      1
 #define FM_SPACE_100K   1
 
-/* Values whose meaning MediaTek's headers give but the binaries don't show;
- * checked on the Y2 (docs/Y2_FIRMWARE.md, FM radio) */
+/* Checked on the Y2 with tools/y2fw/fmprobe: the antenna switch makes no
+ * difference (both read the same level), and GETMONOSTEREO reads 0 on every
+ * station, strong stereo ones included and with mono forced, so the stereo
+ * state shown is the Force Mono setting's (not used: FM_IOCTL_GETMONOSTEREO). */
 #define FM_ANTENNA_HEADSET   0     /* the long antenna: the headphone cable */
 #define FM_SET_MONO          1
 #define FM_SET_STEREO        0
-#define FM_GET_IS_STEREO(v)  ((v) == 1)
 
-/* "tuned": a station a seek stops at. MediaTek's own seek uses a higher
- * fixed threshold and passes weak local stations by; this one is lower, and
- * the signal meter (%tr) shows the rest. */
-#define TUNED_RSSI      (-95)
+/* "tuned": a station a seek stops at. Measured on the Y2 with headphones as
+ * the aerial (tools/y2fw/fmprobe): stations -43..-68 dBm, a strong
+ * station's 0.1/0.2 MHz neighbours -65..-75, empty frequencies -85..-99.
+ * So: at least -80 dBm, and a peak (no weaker than 0.1 MHz either side), so
+ * seeking passes the noise and a strong station's shoulders by. */
+#define TUNED_RSSI      (-80)
+#define TUNE_SETTLE     (HZ / 20)
 
 /* results worth checking on the player go to V2.5's runtime log */
 static void fm_log(const char *fmt, ...)
@@ -148,13 +153,20 @@ static bool fm_audio_on(void)
     jmethodID stream = (*env)->GetMethodID(env, c, "setAudioStreamType", "(I)V");
     jmethodID prepare = (*env)->GetMethodID(env, c, "prepare", "()V");
     jmethodID start = (*env)->GetMethodID(env, c, "start", "()V");
-    if (jni_ok(env) && init && source && stream && prepare && start) {
+    jmethodID wake = (*env)->GetMethodID(env, c, "setWakeMode", "(Landroid/content/Context;I)V");
+    if (jni_ok(env) && init && source && stream && prepare && start && wake) {
         jobject p = (*env)->NewObject(env, c, init);
         if (jni_ok(env) && p) {
             jstring src = (*env)->NewStringUTF(env, "MEDIATEK://MEDIAPLAYER_PLAYERTYPE_FM");
             (*env)->CallVoidMethod(env, p, source, src);
             (*env)->DeleteLocalRef(env, src);
             if (jni_ok(env)) {
+                /* keep the CPU up while it plays: with the screen off the
+                 * Y2 would otherwise sleep and the radio stop (music doesn't,
+                 * as Rockbox's own audio holds the device awake) */
+                (*env)->CallVoidMethod(env, p, wake, RockboxService_instance,
+                                       1 /* PowerManager.PARTIAL_WAKE_LOCK */);
+                jni_ok(env);
                 (*env)->CallVoidMethod(env, p, stream, 3 /* STREAM_MUSIC */);
                 (*env)->CallVoidMethod(env, p, prepare);
                 if (jni_ok(env)) {
@@ -186,7 +198,15 @@ static int fm_ioctl(unsigned long req, void *arg)
         r = ioctl(fm_fd, req, arg);
     while (r < 0 && errno == EINTR);
     if (r < 0)
-        DEBUGF("FM: ioctl %#lx failed: %s\n", req, strerror(errno));
+    {
+        /* to the Y2 log, but not a flood of them */
+        static long last_logged;
+        if (TIME_AFTER(current_tick, last_logged + 2*HZ))
+        {
+            last_logged = current_tick;
+            fm_log("FMRadio:native ioctl nr %lu failed: %s", req & 0xff, strerror(errno));
+        }
+    }
     return r;
 }
 
@@ -222,12 +242,24 @@ static void set_mono(bool mono)
     fm_ioctl(FM_IOCTL_SETMONOSTEREO, &v);
 }
 
+/* the level now (seeking); and for the screen, at most every 100 ms (it
+ * asks several times per frame: meter, signal words, "tuned") */
+static long rssi_tick;
+static int rssi_cached;
 static int read_rssi(void)
 {
     int32_t rssi = MT6627_RSSI_MIN;
     if (fm_ioctl(FM_IOCTL_GETRSSI, &rssi) < 0)
-        return MT6627_RSSI_MIN;
+        rssi = MT6627_RSSI_MIN;
+    rssi_cached = rssi;
+    rssi_tick = current_tick;
     return rssi;
+}
+static int screen_rssi(void)
+{
+    if (TIME_AFTER(current_tick, rssi_tick + HZ / 10))
+        read_rssi();
+    return rssi_cached;
 }
 
 bool tuner_powered(void)
@@ -244,11 +276,30 @@ bool tuner_power(bool status)
     if (status) {
         fm_fd = open(FM_DEV, O_RDWR);
         if (fm_fd < 0) {
-            fm_log("FMRadio:native open %s failed: %s (uid %d, groups need media)",
-                   FM_DEV, strerror(errno), (int)getuid());
+            int err = errno;
+            /* what decides access: our groups (media = 1013), SELinux */
+            gid_t groups[32];
+            int n = getgroups(32, groups);
+            char gl[96] = "", ctx[64] = "?", enf[4] = "?";
+            for (int i = 0; i < n && strlen(gl) < sizeof(gl) - 8; i++)
+                snprintf(gl + strlen(gl), sizeof(gl) - strlen(gl), "%s%d", i ? "," : "", (int)groups[i]);
+            int f = open("/proc/self/attr/current", O_RDONLY);
+            if (f >= 0) { int r = read(f, ctx, sizeof(ctx) - 1); ctx[r > 0 ? r : 0] = '\0'; close(f); }
+            f = open("/sys/fs/selinux/enforce", O_RDONLY);
+            if (f >= 0) { int r = read(f, enf, 1); enf[r > 0 ? r : 0] = '\0'; close(f); }
+            fm_log("FMRadio:native open %s failed: %s uid=%d groups=%s selinux=%s enforce=%s",
+                   FM_DEV, strerror(err), (int)getuid(), gl, ctx, enf);
             return old;
         }
         int hz = cur_freq ? cur_freq : 87500000;
+        /* left on by another process (a Rockbox before a restart, a test
+         * tool): start from off, so the chip and its audio path are ours */
+        int32_t on = 0;
+        if (fm_ioctl(FM_IOCTL_IS_FM_POWERED_UP, &on) == 0 && on == 1) {
+            int32_t type = 0;
+            fm_ioctl(FM_IOCTL_POWERDOWN, &type);
+            fm_log("FMRadio:native receiver was left on: powered it down first");
+        }
         if (tune(hz, FM_IOCTL_POWERUP) < 0) {
             fm_log("FMRadio:native power up failed: %s", strerror(errno));
             close(fm_fd);
@@ -273,6 +324,7 @@ bool tuner_power(bool status)
         fm_audio_off();
         int32_t type = 0;
         fm_ioctl(FM_IOCTL_POWERDOWN, &type);
+        fm_log("FMRadio:native powered down");
         close(fm_fd);
         fm_fd = -1;
         powered = false;
@@ -301,15 +353,24 @@ int mt6627_set(int setting, int value)
 
         case RADIO_SCAN_FREQUENCY:
         {
-            /* used by seeking: tune, let the level settle, report a station */
+            /* used by seeking: tune, let the level settle, report a station
+             * (strong enough and a peak: see TUNED_RSSI) */
             if (!powered)
                 return 0;
             tune(value, FM_IOCTL_TUNE);
-            sleep(HZ / 25);
+            sleep(TUNE_SETTLE);
             int rssi = read_rssi();
-            if (rssi >= TUNED_RSSI)
-                fm_log("FMRadio:native seek stopped at %d rssi=%d", value, rssi);
-            return rssi >= TUNED_RSSI;
+            if (rssi < TUNED_RSSI)
+                return 0;
+            int lo, hi;
+            tune(value - 100000, FM_IOCTL_TUNE); sleep(TUNE_SETTLE); lo = read_rssi();
+            tune(value + 100000, FM_IOCTL_TUNE); sleep(TUNE_SETTLE); hi = read_rssi();
+            tune(value, FM_IOCTL_TUNE);
+            bool peak = rssi >= lo && rssi >= hi;
+            if (peak)
+                fm_log("FMRadio:native seek stopped at %d rssi=%d (%d/%d either side)",
+                       value, rssi, lo, hi);
+            return peak;
         }
 
         case RADIO_MUTE:
@@ -345,18 +406,13 @@ int mt6627_get(int setting)
             return access(FM_DEV, F_OK) == 0;
 
         case RADIO_TUNED:
-            return powered && read_rssi() >= TUNED_RSSI;
+            return powered && screen_rssi() >= TUNED_RSSI;
 
-        case RADIO_STEREO:
-        {
-            int32_t v = 0;     /* see GETCHIPID in tuner_power() */
-            if (!powered || force_mono || fm_ioctl(FM_IOCTL_GETMONOSTEREO, &v) < 0)
-                return 0;
-            return FM_GET_IS_STEREO(v & 0xffff);
-        }
+        case RADIO_STEREO:      /* the chip doesn't say (see FM_SET_MONO) */
+            return powered && !force_mono;
 
         case RADIO_RSSI:
-            return powered ? read_rssi() : MT6627_RSSI_MIN;
+            return powered ? screen_rssi() : MT6627_RSSI_MIN;
         case RADIO_RSSI_MIN:
             return MT6627_RSSI_MIN;
         case RADIO_RSSI_MAX:

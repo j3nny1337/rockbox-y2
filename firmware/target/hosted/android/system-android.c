@@ -58,6 +58,14 @@ void system_reboot(void)
 static jmp_buf poweroff_buf;
 void power_off(void)
 {
+#if CONFIG_TUNER
+    /* every way out of Rockbox ends here (shutdown, restart, the restart
+     * after USB storage): switch the FM receiver off and release its audio
+     * player now, or the next Rockbox process powers it up and then this
+     * one's player, torn down by mediaserver when the old process finally
+     * goes, cuts it off ("no signal on any frequency") */
+    tuner_power(false);
+#endif
     longjmp(poweroff_buf, 1);
 }
 

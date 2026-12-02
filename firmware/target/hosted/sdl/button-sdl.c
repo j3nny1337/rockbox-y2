@@ -431,6 +431,34 @@ static int sim_cmd_thread(void *data)
                 continue;
             }
 #ifdef BUTTON_DPAD_CENTER
+            /* "dpad <up|down|left|right> [ms]": what the Y2's wheel and
+             * Prev/Next buttons send (real D-pad events: the simulator's
+             * arrow keys become touch-grid buttons): press, repeats every
+             * 100 ms while held for <ms>, release */
+            if (!strncmp(line, "dpad ", 5))
+            {
+                static const struct { const char *name; int button; } dirs[] = {
+                    { "up", BUTTON_DPAD_UP }, { "down", BUTTON_DPAD_DOWN },
+                    { "left", BUTTON_DPAD_LEFT }, { "right", BUTTON_DPAD_RIGHT } };
+                char *arg = line + 5, *sp = strchr(arg, ' ');
+                int ms = sp ? atoi(sp + 1) : 0;
+                if (sp)
+                    *sp = '\0';
+                for (unsigned d = 0; d < sizeof(dirs) / sizeof(dirs[0]); d++)
+                    if (!strcmp(arg, dirs[d].name))
+                    {
+                        button_queue_post(dirs[d].button, 0);
+                        for (int t = 100; t < ms; t += 100)
+                        {
+                            SDL_Delay(100);
+                            button_queue_post(dirs[d].button|BUTTON_REPEAT, 0);
+                        }
+                        SDL_Delay(30);
+                        button_queue_post(dirs[d].button|BUTTON_REL, 0);
+                        SDL_Delay(300);
+                    }
+                continue;
+            }
             /* "centrehold <ms>": what the Y2 sends for a held Centre - only
              * repeat events, no initial press (it delays the click to the
              * release so a hold doesn't also select) */

@@ -484,6 +484,16 @@ static int pictureflow_screen(void *param)
     return ret == GO_TO_PREVIOUS ? GO_TO_ROOT : ret;
 }
 
+#ifdef HAVE_APP_MIC
+/* the guitar tuner and the recorder (home menu, Y2): param is the plugin */
+static int mic_plugin_screen(void *param)
+{
+    open_plugin_add_path(ID2P(LANG_OPEN_PLUGIN), (const char *)param, NULL);
+    int ret = load_plugin_screen(ID2P(LANG_OPEN_PLUGIN));
+    return ret == GO_TO_PREVIOUS ? GO_TO_ROOT : ret;
+}
+#endif
+
 static const struct root_items items[] = {
     [GO_TO_FILEBROWSER] =   { browser, (void*)GO_TO_FILEBROWSER, &file_menu},
 #ifdef HAVE_TAGCACHE
@@ -515,6 +525,10 @@ static const struct root_items items[] = {
     [GO_TO_PF_ALBUMS] =    { pictureflow_screen, (void *)"pf:albums", NULL },
     [GO_TO_PF_ARTISTS] =   { pictureflow_screen, (void *)"pf:artists", NULL },
     [GO_TO_PF_GENRES] =    { pictureflow_screen, (void *)"pf:genres", NULL },
+#ifdef HAVE_APP_MIC
+    [GO_TO_TUNER] =        { mic_plugin_screen, (void *)TUNER_ROCK, NULL },
+    [GO_TO_RECORDER] =     { mic_plugin_screen, (void *)RECORDER_ROCK, NULL },
+#endif
 
 };
 //static const int nb_items = sizeof(items)/sizeof(*items);
@@ -560,6 +574,12 @@ MENUITEM_RETURNVALUE(rec, ID2P(LANG_RECORDING), GO_TO_RECSCREEN,
 MENUITEM_RETURNVALUE(fm, ID2P(LANG_FM_RADIO), GO_TO_FM,
                         item_callback, Icon_Radio_screen);
 #endif
+#ifdef HAVE_APP_MIC
+MENUITEM_RETURNVALUE(tuner, ID2P(LANG_TUNER), GO_TO_TUNER,
+                        NULL, Icon_Playback_menu);   /* the music note */
+MENUITEM_RETURNVALUE(recorder, ID2P(LANG_RECORDER), GO_TO_RECORDER,
+                        NULL, Icon_Recording);       /* the microphone */
+#endif
 MENUITEM_RETURNVALUE(menu_, ID2P(LANG_SETTINGS), GO_TO_MAINMENU,
                         NULL, Icon_Submenu_Entered);
 MENUITEM_RETURNVALUE(bookmarks, ID2P(LANG_BOOKMARK_MENU_RECENT_BOOKMARKS),
@@ -597,6 +617,10 @@ static struct menu_table menu_table[] = {
     /* the Y2: Rockbox's own FM radio where V2.5 opened MediaTek's FM app
      * (still in System > FM Radio App) */
     { "radio", &fm },
+#endif
+#ifdef HAVE_APP_MIC
+    { "tuner", &tuner },
+    { "recorder", &recorder },
 #endif
 #if (CONFIG_PLATFORM & PLATFORM_ANDROID)
 #if !CONFIG_TUNER

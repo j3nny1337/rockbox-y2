@@ -141,6 +141,9 @@ static int curr_freq; /* current frequency in Hz */
 static int radio_mode = RADIO_SCAN_MODE;
 
 static int search_dir = 0;
+#ifdef FM_FAVOURITE
+static int search_steps = 0;    /* steps of the current seek */
+#endif
 static int radio_status = FMRADIO_OFF;
 static bool in_screen = false;
 
@@ -310,7 +313,13 @@ void remember_frequency(void)
         &fm_region_data[global_settings.fm_region];
     global_status.last_frequency = (curr_freq - fmr->freq_min) 
                                    / fmr->freq_step;
+#ifdef FM_FAVOURITE
+    /* not a flash write per wheel step / tuning step (it made tuning lag
+     * behind the wheel): saved when the storage is next idle, and at exit */
+    status_save(false);
+#else
     status_save(true);
+#endif
 }
 
 /* Step to the next or previous frequency */
@@ -450,6 +459,22 @@ void radio_screen(void)
     {
         if(search_dir != 0)
         {
+#ifdef FM_FAVOURITE
+            /* several steps per redraw (~150 ms), so a seek across the band
+             * takes seconds, not a full screen redraw per 0.2 MHz */
+            const struct fm_region_data *fmr =
+                &fm_region_data[global_settings.fm_region];
+            long redraw = current_tick + HZ * 15 / 100;
+            do
+            {
+                /* nothing anywhere on the band: give up after one lap */
+                if (++search_steps > (fmr->freq_max - fmr->freq_min) / fmr->freq_step + 1)
+                {
+                    end_search();
+                    splash(HZ, "No station found");
+                    break;
+                }
+#endif
             curr_freq = step_freq(curr_freq, search_dir);
             update_type = SKIN_REFRESH_ALL;
             /* don't keep showing the favourite the seek started from */
@@ -461,7 +486,16 @@ void radio_screen(void)
                 remember_frequency();
                 end_search();
                 talk = true;
+#ifdef FM_FAVOURITE
+                /* wheel clicks made while it was seeking are used up: a fast
+                 * spin finds one station and stops, it doesn't run on */
+                button_clear_queue();
+#endif
             }
+#ifdef FM_FAVOURITE
+            } while (search_dir != 0 && TIME_BEFORE(current_tick, redraw));
+            update_type = SKIN_REFRESH_ALL;
+#endif
             trigger_cpu_boost();
         }
 
@@ -550,6 +584,12 @@ void radio_screen(void)
             {
                 int dir = search_dir;
                 search_dir = button == ACTION_STD_PREVREPEAT ? -1 : 1;
+#ifdef FM_FAVOURITE
+                /* the wheel: always a seek (favourites are on Prev/Next) */
+                radio_mode = RADIO_SCAN_MODE;
+                if (dir == 0)
+                    search_steps = 0;
+#endif
                 if (radio_mode != RADIO_SCAN_MODE)
                 {
                     preset_next(search_dir);
@@ -687,7 +727,10 @@ void radio_screen(void)
                 break;
 #endif
             case ACTION_NONE:
-                update_type = SKIN_REFRESH_NON_STATIC;
+                /* don't downgrade a full redraw asked for above (a seek that
+                 * landed on a favourite: its number is a static tag) */
+                if (update_type != (int)SKIN_REFRESH_ALL)
+                    update_type = SKIN_REFRESH_NON_STATIC;
                 break;
              /* this case is used by the softlock feature
               * it requests a full update here */

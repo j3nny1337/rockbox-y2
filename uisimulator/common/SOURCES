@@ -3,6 +3,9 @@
 lcd-common.c
 sim_tasks.c
 fmradio.c
+#ifdef HAVE_APP_MIC
+mic-sim.c
+#endif
 backlight-sim.c
 powermgmt-sim.c
 filesystem-sim.c

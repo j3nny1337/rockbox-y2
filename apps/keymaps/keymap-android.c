@@ -188,19 +188,34 @@ static const struct button_mapping button_context_pitchscreen[]  = {
 }; /* button_context_pitchcreen */
 
 
-/* Y2 radio (apps/radio/radio.c, ANDROID_PAD): the wheel tunes (down =
- * higher), Prev/Next go to the previous/next favourite and held they seek
- * to the next station, Centre makes the station a favourite or not
- * (ACTION_FM_FREEZE is the favourite action there), held Centre opens the
- * radio menu, Back leaves with the radio playing, held Back opens the
- * favourites list. Play/Pause reaches radio.c as a multimedia button. */
+/* Y2 radio (apps/radio/radio.c, ANDROID_PAD). The Y2's buttons (its touch
+ * key device, checked with adb): wheel = DPAD_UP/DOWN, Prev/Next =
+ * DPAD_LEFT/RIGHT, Centre = ENTER, Menu = BACK, Play = PLAY_PAUSE.
+ *  wheel           seek to the previous/next station (one per click; clicks
+ *                  while a seek runs are absorbed, so it never runs on)
+ *  Prev/Next       previous/next favourite; held: tune in steps
+ *  Centre          make the station a favourite, or not (ACTION_FM_FREEZE
+ *                  is the favourite action there); held: the radio menu
+ *  Back            leave, the radio playing; held: the favourites list
+ *  Play/Pause      reaches radio.c as a multimedia button: mute
+ * Headphone/Bluetooth remotes' media Next/Prev do the same as Next/Prev. */
 static const struct button_mapping button_context_radio[]  = {
-    { ACTION_STD_NEXT,         BUTTON_DPAD_DOWN|BUTTON_REL,       BUTTON_NONE },
-    { ACTION_STD_NEXT,         BUTTON_DPAD_DOWN|BUTTON_REPEAT,    BUTTON_NONE },
-    { ACTION_STD_PREV,         BUTTON_DPAD_UP|BUTTON_REL,         BUTTON_NONE },
-    { ACTION_STD_PREV,         BUTTON_DPAD_UP|BUTTON_REPEAT,      BUTTON_NONE },
-    { ACTION_STD_NEXTREPEAT,   BUTTON_MEDIA_NEXT|BUTTON_REPEAT,   BUTTON_NONE },
-    { ACTION_STD_PREVREPEAT,   BUTTON_MEDIA_PREV|BUTTON_REPEAT,   BUTTON_NONE },
+    { ACTION_STD_NEXTREPEAT,   BUTTON_DPAD_DOWN|BUTTON_REL,       BUTTON_NONE },
+    { ACTION_STD_NEXTREPEAT,   BUTTON_DPAD_DOWN|BUTTON_REPEAT,    BUTTON_NONE },
+    { ACTION_STD_PREVREPEAT,   BUTTON_DPAD_UP|BUTTON_REL,         BUTTON_NONE },
+    { ACTION_STD_PREVREPEAT,   BUTTON_DPAD_UP|BUTTON_REPEAT,      BUTTON_NONE },
+    { ACTION_NONE,             BUTTON_DPAD_DOWN,                  BUTTON_NONE },
+    { ACTION_NONE,             BUTTON_DPAD_UP,                    BUTTON_NONE },
+    { ACTION_STD_NEXT,         BUTTON_DPAD_RIGHT|BUTTON_REPEAT,   BUTTON_NONE },
+    { ACTION_STD_PREV,         BUTTON_DPAD_LEFT|BUTTON_REPEAT,    BUTTON_NONE },
+    { ACTION_FM_NEXT_PRESET,   BUTTON_DPAD_RIGHT|BUTTON_REL,      BUTTON_DPAD_RIGHT },
+    { ACTION_FM_PREV_PRESET,   BUTTON_DPAD_LEFT|BUTTON_REL,       BUTTON_DPAD_LEFT },
+    { ACTION_NONE,             BUTTON_DPAD_RIGHT|BUTTON_REL,      BUTTON_NONE },
+    { ACTION_NONE,             BUTTON_DPAD_LEFT|BUTTON_REL,       BUTTON_NONE },
+    { ACTION_NONE,             BUTTON_DPAD_RIGHT,                 BUTTON_NONE },
+    { ACTION_NONE,             BUTTON_DPAD_LEFT,                  BUTTON_NONE },
+    { ACTION_STD_NEXT,         BUTTON_MEDIA_NEXT|BUTTON_REPEAT,   BUTTON_NONE },
+    { ACTION_STD_PREV,         BUTTON_MEDIA_PREV|BUTTON_REPEAT,   BUTTON_NONE },
     { ACTION_NONE,             BUTTON_MEDIA_NEXT,                 BUTTON_MEDIA_NEXT|BUTTON_REPEAT },
     { ACTION_NONE,             BUTTON_MEDIA_PREV,                 BUTTON_MEDIA_PREV|BUTTON_REPEAT },
     { ACTION_FM_NEXT_PRESET,   BUTTON_MEDIA_NEXT,                 BUTTON_NONE },
