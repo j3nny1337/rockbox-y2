@@ -17,6 +17,10 @@ int android_brightness_get_percent(void);
 
 /* Hold (true) or release (false) a screen wake lock: keeps the display on
  * past Android's screen timeout. Used by the lyrics view. */
-void android_keep_screen_on(bool on);
+/* who wants the screen kept on */
+#define KEEP_SCREEN_LYRICS 1u
+#define KEEP_SCREEN_PLUGIN 2u
+void android_keep_screen_on_for(unsigned holder, bool on);
+void android_keep_screen_on(bool on);          /* the lyrics view's */
 
 #endif /* BRIGHTNESS_ANDROID_H */ 

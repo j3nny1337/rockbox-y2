@@ -20,6 +20,8 @@
  ****************************************************************************/
 
 
+#include "powerkey-android.h"
+void android_marker(const char *event);
 #include <jni.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -320,6 +322,11 @@ Java_org_rockbox_RockboxFramebuffer_dispatchSleepVolumeLongPress(
 
 void button_init_device(void)
 {
+    /* the power button's double/triple press (powerkey-android.c); its
+       first log line from here caches the log class for its thread */
+    android_marker("PowerKey: starting");
+    powerkey_init();
+
     JNIEnv e = *env_ptr;
     jclass class = e->FindClass(env_ptr, "org/rockbox/monitors/HeadphoneMonitor");
     jmethodID constructor =     e->GetMethodID(env_ptr, class,

@@ -177,6 +177,14 @@ static void plugin_check_open_close__exit(void)
 
 #endif /* HAVE_PLUGIN_CHECK_OPEN_CLOSE */
 
+#if (CONFIG_PLATFORM & PLATFORM_ANDROID)
+#include "brightness-android.h"
+static void plugin_keep_screen_on(bool on)
+{
+    android_keep_screen_on_for(KEEP_SCREEN_PLUGIN, on);
+}
+#endif
+
 static const struct plugin_api rockbox_api = {
     rbversion,
     &global_settings,
@@ -852,6 +860,9 @@ static const struct plugin_api rockbox_api = {
     app_mic_input,
     app_storage_free_kb,
 #endif
+#if (CONFIG_PLATFORM & PLATFORM_ANDROID)
+    plugin_keep_screen_on,
+#endif
 };
 
 static int plugin_buffer_handle;
@@ -980,6 +991,9 @@ int plugin_load(const char* plugin, const void* parameter)
     plugin_check_open_close__enter();
 
     int rc = p_hdr->entry_point(parameter); /* run the loaded plugin */
+#if (CONFIG_PLATFORM & PLATFORM_ANDROID)
+    plugin_keep_screen_on(false);   /* whatever the plugin left behind */
+#endif
 
     /* unlock the tree and restore the dirfilter pointer */
     tree_unlock_cache(tc);

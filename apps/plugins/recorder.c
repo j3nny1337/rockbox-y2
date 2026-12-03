@@ -40,6 +40,9 @@
 #define MIN_FREE_KB   (20 * 1024)       /* stop with this little space left */
 #define MAX_DATA      0xF0000000u       /* WAV's limit is 4 GB */
 #define LOW_BATTERY   3                 /* % */
+/* the button data on keys the power button's double/triple press posts
+   (firmware/target/hosted/android/powerkey-android.h) */
+#define POWERKEY_BUTTON_DATA 0x504b
 
 /* ---------------------------------------------------------------- settings */
 
@@ -489,7 +492,13 @@ enum plugin_status plugin_start(const void *parameter)
         }
 
         long btn = rb->button_get_w_tmo(mic >= 0 ? 0 : HZ / 5);
-        if (btn != BUTTON_NONE && !(btn & BUTTON_REL))
+        if (btn == BUTTON_REDRAW)
+            next_draw = 0;          /* the screen came back: draw it now */
+        else if (btn == BUTTON_MULTIMEDIA_PLAYPAUSE
+                 && rb->button_get_data() == POWERKEY_BUTTON_DATA)
+            ;                       /* the power button's double press is
+                                       for the music, not the recording */
+        else if (btn != BUTTON_NONE && !(btn & BUTTON_REL))
         {
             bool was_off = !on;
             last_press = now;

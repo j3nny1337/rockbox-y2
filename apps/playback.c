@@ -103,7 +103,7 @@ static void pb_log(const char *fmt, ...)
     android_marker(buf);
 }
 #else
-#define pb_log(...) do { } while (0)
+#define pb_log(fmt, ...) DEBUGF(fmt "\n", ##__VA_ARGS__)
 #endif
 
 /* Macros to enable logf for queues
@@ -1062,6 +1062,7 @@ static int shrink_callback(int handle, unsigned hints, void* start, size_t old_s
     /* set final buffer size before calling audio_reset_buffer_noalloc()
      * (now it's the total size, the call will subtract voice etc) */
     filebuflen = size;
+    pb_log("Playback: file buffer %ld KB", (long)(size / 1024));
     switch (hints & BUFLIB_SHRINK_POS_MASK)
     {
         case BUFLIB_SHRINK_POS_BACK:
@@ -2103,6 +2104,9 @@ static int audio_load_track(void)
 {
     struct track_info info;
 
+    pb_log("Playback: load track: in_progress=%d filling=%d peek=%d",
+           track_list.in_progress_hid, (int)filling, playlist_peek_offset);
+
     if (track_list.in_progress_hid > 0)
     {
         /* There must be an info pointer if the in-progress id3 is even there */
@@ -2121,6 +2125,7 @@ static int audio_load_track(void)
                    metadata finished, so attempt to continue - older handles
                    should have been cleared already */
                 logf("%s:finished:id=%d", __func__, info.self_hid);
+                pb_log("Playback: load track: finishing the waiting one");
                 filling = STATE_FILLING;
                 buffer_event_finished_callback(BUFFER_EVENT_FINISHED, &info.id3_hid);
                 return LOAD_TRACK_OK;
@@ -2129,6 +2134,7 @@ static int audio_load_track(void)
 
         /* Some old, stray buffering message */
         logf("%s:busy:id=%d", __func__, info.self_hid);
+        pb_log("Playback: load track: busy (last=%d)", info.self_hid);
         return LOAD_TRACK_ERR_BUSY;
     }
 
@@ -2323,9 +2329,28 @@ static int audio_finish_load_track(struct track_info *infop)
         Ignore the file and keep buffering */
     } else if (retval == ERR_BUFFER_FULL)
     {
-        /* No space for album art on buffer, not an error */
-        filling = STATE_FULL;
-        goto audio_finish_load_track_exit;
+        if (infop->self_hid == cur_info.self_hid)
+        {
+            /* rockbox-player: the track that has to play now, and its art
+               still gets no room. Art must load first and in one unbroken
+               block; waiting for it here left the track with no audio at
+               all, and playback silent with no art until a skip (Slayyyter
+               BEAT UP CHANEL$ -> CANNIBALISM! on the Y2). Play it without
+               its art instead. */
+            pb_log("Playback: finish load: no room for the album art: playing without it");
+            FOREACH_ALBUMART(i)
+            {
+                if (infop->aa_hid[i] < 0)
+                    infop->aa_hid[i] = ERR_UNSUPPORTED_TYPE;   /* no retries */
+            }
+        }
+        else
+        {
+            /* No space for album art on buffer, not an error */
+            pb_log("Playback: finish load: no room for the album art");
+            filling = STATE_FULL;
+            goto audio_finish_load_track_exit;
+        }
     }
 #endif
 
@@ -2405,6 +2430,9 @@ static int audio_finish_load_track(struct track_info *infop)
     if (hid >= 0)
     {
         infop->audio_hid = hid;
+        pb_log("Playback: finish load: audio handle %d, %s", hid,
+               strrchr(track_id3->path, '/') ? strrchr(track_id3->path, '/') + 1
+                                             : track_id3->path);
 
         /*
          * Fix up elapsed time and offset if past the end
@@ -2428,6 +2456,8 @@ static int audio_finish_load_track(struct track_info *infop)
     {
         /* Buffer could be full but not properly so if this is the only
            track! */
+        pb_log("Playback: finish load: no audio handle (%d), tracks=%d",
+               hid, audio_track_count());
         if (hid == ERR_BUFFER_FULL && audio_track_count() > 1)
         {
             filling = STATE_FULL;
@@ -2545,6 +2575,9 @@ static void audio_on_buffering(int event)
 
     if (track_list_empty())
         return;
+
+    pb_log("Playback: buffering event %d filling=%d skip=%d",
+           event, (int)filling, (int)skip_pending);
 
     switch (event)
     {
@@ -2878,7 +2911,9 @@ static bool audio_can_change_track(int *trackstat, int *id3_hid)
             if (track_id3 && !rbcodec_format_is_atomic(track_id3->codectype))
             {
                 /* Continue filling after this track */
-                audio_reset_and_rebuffer(TRACK_LIST_KEEP_CURRENT, 1);
+                int st = audio_reset_and_rebuffer(TRACK_LIST_KEEP_CURRENT, 1);
+                pb_log("Playback: kept the next track, refilling: %d, its audio %d",
+                       st, info.audio_hid);
                 return true;
             }
             /* else rebuffer at this track; status applies to the track we

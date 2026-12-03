@@ -144,8 +144,26 @@ int android_brightness_get_percent(void)
 
 /* A PowerManager screen wake lock, made once through JNI (the app has the
  * WAKE_LOCK permission; the APK itself is unchanged). ON_AFTER_RELEASE lets
- * the normal timeout start again from the release, not from the last key. */
+ * the normal timeout start again from the release, not from the last key.
+ * Held while any holder wants it (the lyrics view, a plugin such as the
+ * tuner), so one letting go doesn't end another's. */
+static void keep_screen_lock(bool on);
+
+void android_keep_screen_on_for(unsigned holder, bool on)
+{
+    static unsigned holders;
+    unsigned was = holders;
+    holders = on ? holders | holder : holders & ~holder;
+    if (!was != !holders)
+        keep_screen_lock(holders != 0);
+}
+
 void android_keep_screen_on(bool on)
+{
+    android_keep_screen_on_for(KEEP_SCREEN_LYRICS, on);
+}
+
+static void keep_screen_lock(bool on)
 {
     static jobject wake_lock = NULL;
     static jmethodID acquire_m = NULL, release_m = NULL;

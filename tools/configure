@@ -3422,7 +3422,10 @@ fi
     # playback buffer) was 7.25 MB, smaller than one ~20 MB FLAC. Rockbox kept
     # retrying the next track while the big one buffered and could stall at a
     # short track after it (title shown, no art, no sound). The Y2 has plenty.
-    memory=32
+    # 64, not 32 (rockbox-player v1.6): 20-36 MB FLACs filled 32 MB with one
+    # track, so the next one's album art got no room and its audio was never
+    # loaded (Slayyyter, BEAT UP CHANEL$ -> CANNIBALISM!). The Y2 has ~970 MB.
+    memory=64
     uname=`uname`
     androidcc 19 armeabi "-march=armv7-a -mtune=cortex-a9 -mfloat-abi=softfp"
     tool="cp "

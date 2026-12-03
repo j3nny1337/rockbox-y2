@@ -187,7 +187,11 @@ int plugin_open(const char *plugin, const char *parameter);
  * plugins are smaller, so the size check alone lets them in, misaligned. */
 /* 276 (rockbox-player, Y2): the microphone for plugins (HAVE_APP_MIC: the
  * guitar tuner, the recorder) at the end of struct plugin_api. */
-#define PLUGIN_API_VERSION 276
+/* 277 (rockbox-player v1.6, Y2): keep_screen_on for plugins (Android owns
+ * the screen timeout), at the end. */
+/* 278 (rockbox-player v1.6, Y2): MEMORYSIZE 32 -> 64; plugins are built
+ * against it, so refuse the 32 MB ones (as 274 did the 8 MB ones). */
+#define PLUGIN_API_VERSION 278
 
 /* 239 Marks the removal of ARCHOS HWCODEC and CHARCELL */
 
@@ -1011,6 +1015,10 @@ struct plugin_api {
     void (*app_mic_close)(int handle);
     int (*app_mic_input)(void);
     long (*app_storage_free_kb)(const char *path);
+#endif
+#if (CONFIG_PLATFORM & PLATFORM_ANDROID)
+    /* the screen stays on while true; released when the plugin exits */
+    void (*keep_screen_on)(bool on);
 #endif
 };
 

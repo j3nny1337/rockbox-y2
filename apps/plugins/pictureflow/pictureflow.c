@@ -2061,8 +2061,10 @@ static int pf_tcs_retrieve_file_name(int fn_idx)
     if (!track_buffer_avail(MAX_PATH))
         return 0;
 
-    rb->tagcache_retrieve(&tcs, tcs.idx_id, tag_filename,
-            pf_tracks.names + fn_idx, MAX_PATH);
+    /* fails for a path longer than MAX_PATH (Rockbox can't open those) */
+    if (!rb->tagcache_retrieve(&tcs, tcs.idx_id, tag_filename,
+            pf_tracks.names + fn_idx, MAX_PATH))
+        return 0;
 
     return rb->strlen(pf_tracks.names + fn_idx);
 }
@@ -2100,13 +2102,24 @@ static void create_track_index(const int slide_index)
         track_num = track_num > 0 ? track_num : 0;
         int fn_idx = 1 + pf_tcs_retrieve_track_title(string_index, disc_num, track_num);
         if (fn_idx <= 1)
-            goto fail;
+        {
+            /* out of room for names: the list so far, not none */
+            if (!track_buffer_avail(1))
+                break;
+            continue;       /* this track's title couldn't be read: skip it */
+        }
         pf_tracks.used += fn_idx;
 
 #if PF_PLAYBACK_CAPABLE
         int fn_len = 1 + pf_tcs_retrieve_file_name(string_index + fn_idx);
         if (fn_len <= 1)
-            goto fail;
+        {
+            /* a path Rockbox can't use (longer than MAX_PATH): skip this
+               track rather than lose the whole album's list, which showed
+               the "update the database" prompt that couldn't help */
+            pf_tracks.used -= fn_idx;
+            continue;
+        }
         pf_tracks.used += fn_len;
 #endif
         if (!track_buffer_avail(sizeof(struct track_data)))

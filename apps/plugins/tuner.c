@@ -383,6 +383,9 @@ enum plugin_status plugin_start(const void *parameter)
 
     adw_begin();
     backlight_ignore_timeout();
+#if (CONFIG_PLATFORM & PLATFORM_ANDROID)
+    rb->keep_screen_on(true);       /* Android owns the screen timeout */
+#endif
 
     int fill = 0, since = 0;
     long next_draw = 0;
@@ -449,7 +452,13 @@ enum plugin_status plugin_start(const void *parameter)
         }
 
         long btn = rb->button_get(false);
-        if (btn != BUTTON_NONE && !(btn & BUTTON_REL))
+        if (btn == BUTTON_REDRAW)
+        {
+            /* the screen came back (a new, black surface): draw it all */
+            dirty = true;
+            next_draw = 0;
+        }
+        else if (btn != BUTTON_NONE && !(btn & BUTTON_REL))
         {
             switch (btn & ~BUTTON_REPEAT)
             {
@@ -494,6 +503,9 @@ done:
     rb->app_mic_close(mic);
     configfile_save(CFG_FILE, config, ARRAYLEN(config), CFG_VERSION);
     backlight_use_settings();
+#if (CONFIG_PLATFORM & PLATFORM_ANDROID)
+    rb->keep_screen_on(false);
+#endif
     adw_end();
     if (resume)
         rb->audio_resume();

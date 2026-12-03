@@ -10,7 +10,9 @@
 #include "splash.h"
 #include "external-apps-android.h"
 
-/* wrapper for the system fm radio */
+#if (CONFIG_PLATFORM & PLATFORM_ANDROID)
+/* wrapper for the system fm radio (Android only: the simulator has no
+   android_fm_radio_launch, and newer GCCs refuse the implicit declaration) */
 static int fm_radio_app_func(void)
 {
     if (!android_fm_radio_launch())
@@ -19,7 +21,6 @@ static int fm_radio_app_func(void)
 }
 
 /* FM Radio app menu item */
-#if (CONFIG_PLATFORM & PLATFORM_ANDROID)
 MENUITEM_FUNCTION(fm_radio_app_item, 0, ID2P(LANG_FM_RADIO_APP),
                   fm_radio_app_func, NULL, Icon_Radio_screen);
 #endif

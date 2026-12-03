@@ -197,30 +197,42 @@ int android_bluetooth_settings_launch(void)
 }
 
 /* Write a line to V2.5's runtime log (Y2Marker, on the storage). */
-static void y2_marker(JNIEnv *env, const char *event);
-void android_marker(const char *event)
-{
-    if (RockboxService_instance != NULL)
-        y2_marker(getJavaEnvironment(), event);
-}
 static void y2_marker(JNIEnv *env, const char *event)
 {
-    jclass marker = (*env)->FindClass(env, "org/rockbox/Y2Marker");
-    if (marker == NULL) {
-        (*env)->ExceptionClear(env);
-        return;
-    }
-    jmethodID write = (*env)->GetStaticMethodID(env, marker, "write",
+    /* the class is looked up once and kept: a thread started from native
+     * code (the power key watcher) can't find the app's classes by name */
+    static jclass marker;
+    static jmethodID write;
+    if (!marker)
+    {
+        jclass c = (*env)->FindClass(env, "org/rockbox/Y2Marker");
+        if (c == NULL) {
+            (*env)->ExceptionClear(env);
+            return;
+        }
+        write = (*env)->GetStaticMethodID(env, c, "write",
                                 "(Landroid/content/Context;Ljava/lang/String;)V");
-    if (write != NULL) {
-        jstring text = (*env)->NewStringUTF(env, event);
-        (*env)->CallStaticVoidMethod(env, marker, write,
-                                     RockboxService_instance, text);
-        (*env)->DeleteLocalRef(env, text);
+        if (write == NULL) {
+            (*env)->ExceptionClear(env);
+            (*env)->DeleteLocalRef(env, c);
+            return;
+        }
+        marker = (*env)->NewGlobalRef(env, c);
+        (*env)->DeleteLocalRef(env, c);
     }
+    jstring text = (*env)->NewStringUTF(env, event);
+    (*env)->CallStaticVoidMethod(env, marker, write,
+                                 RockboxService_instance, text);
+    (*env)->DeleteLocalRef(env, text);
     if ((*env)->ExceptionCheck(env))
         (*env)->ExceptionClear(env);
-    (*env)->DeleteLocalRef(env, marker);
+}
+
+void android_marker(const char *event)
+{
+    JNIEnv *env = getJavaEnvironment();
+    if (RockboxService_instance != NULL && env != NULL)
+        y2_marker(env, event);
 }
 
 /* startActivity() for pkg/cls from the Rockbox service. Returns 1 if Android

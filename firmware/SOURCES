@@ -2011,6 +2011,7 @@ target/hosted/filesystem-unix.c
 target/hosted/lc-unix.c
 target/hosted/android/lcd-android.c
 target/hosted/android/button-android.c
+target/hosted/android/powerkey-android.c
 target/hosted/android/volume-longpress.c
 #ifdef DEBUG
 target/hosted/android/debug-android.c
